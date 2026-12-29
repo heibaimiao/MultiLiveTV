@@ -77,7 +77,7 @@
 | `json_parse` | string | 结构体有；**无读取逻辑** |
 | `danmaku_api_url` | string | 结构体有；**无读取逻辑** |
 
-当前仓库副本约 **29** 条，均为 `flag=0`。
+当前仓库副本 **29** 条：`flag=0` 启用 26 条；无忧 / 猫眼 / 豆瓣为 `flag=1`。
 
 ### `unified-categories.json`
 

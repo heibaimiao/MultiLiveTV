@@ -43,12 +43,18 @@ final class LivePlaybackSession: ObservableObject {
         }
         self.channel = channel
         LiveWatchMemory.save(channel.id, to: defaults)
-        streamIndex = 0
+        streamIndex = LivePlayback.preferredURLIndex(
+            urls: channel.streams.map(\.url),
+            health: LiveStreamHealthStore.shared
+        )
         forceVLC = false
         await startPlayback()
     }
 
     func retry() async {
+        if let channel {
+            LiveStreamHealthStore.shared.clear(urls: channel.streams.map(\.url))
+        }
         streamIndex = 0
         forceVLC = false
         await startPlayback()
@@ -161,6 +167,7 @@ final class LivePlaybackSession: ObservableObject {
                     self.didBecomeReady = true
                     self.startTimeoutTask?.cancel()
                     self.errorMessage = nil
+                    self.markCurrentStreamHealthy()
                 default:
                     break
                 }
@@ -195,6 +202,7 @@ final class LivePlaybackSession: ObservableObject {
                 self.didBecomeReady = true
                 self.startTimeoutTask?.cancel()
                 self.errorMessage = nil
+                self.markCurrentStreamHealthy()
             }
         }
         vlc.onFailed = { [weak self] message in
@@ -326,6 +334,12 @@ final class LivePlaybackSession: ObservableObject {
         }
     }
 
+    private func markCurrentStreamHealthy() {
+        let streams = channel?.streams ?? []
+        guard streamIndex >= 0, streamIndex < streams.count else { return }
+        LiveStreamHealthStore.shared.recordSuccess(url: streams[streamIndex].url)
+    }
+
     private func failOverOrStop(message: String, generation: Int) async {
         guard isActive, LivePlayback.shouldApplyFailure(eventGeneration: generation, currentGeneration: playbackGeneration) else {
             return
@@ -337,8 +351,15 @@ final class LivePlaybackSession: ObservableObject {
             return
         }
         forceVLC = false
-        let count = channel?.streams.count ?? 0
-        if let next = LivePlayback.nextURLIndex(after: streamIndex, count: count) {
+        let urls = channel?.streams.map(\.url) ?? []
+        if streamIndex < urls.count {
+            LiveStreamHealthStore.shared.recordFailure(url: urls[streamIndex])
+        }
+        if let next = LivePlayback.nextAvailableURLIndex(
+            after: streamIndex,
+            urls: urls,
+            health: LiveStreamHealthStore.shared
+        ) {
             streamIndex = next
             await startPlayback()
         } else {

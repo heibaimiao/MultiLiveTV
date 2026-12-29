@@ -46,7 +46,11 @@ object LivePreviewPolicy {
 object LiveOsdPolicy {
     const val AUTO_HIDE_MS: Long = 2_400L
 
-    fun switchLabel(channelName: String): String = channelName.trim()
+    fun switchLabel(channelName: String, lineLabel: String = ""): String {
+        val name = channelName.trim()
+        val line = lineLabel.trim()
+        return if (line.isEmpty()) name else "$name  $line"
+    }
 
     fun watchLabel(): String = ""
 
@@ -64,11 +68,40 @@ object LivePlayerPresentation {
     const val showTextTracks: Boolean = false
 }
 
+object LivePlayTimeout {
+    /** FongMi TIMEOUT_PLAY: first-frame must arrive within this window or the line is dead. */
+    const val PREPARE_MS: Long = 15_000L
+
+    fun isExpired(elapsedMs: Long, firstFrameRendered: Boolean): Boolean =
+        !firstFrameRendered && elapsedMs >= PREPARE_MS
+}
+
 object LiveStreamFailover {
     fun nextIndex(currentIndex: Int, streamCount: Int): Int? {
         if (streamCount <= 0) return null
         val next = currentIndex + 1
         return if (next in 0 until streamCount) next else null
+    }
+
+    fun preferredIndex(
+        urls: List<String>,
+        health: LiveStreamHealthStore,
+        atMillis: Long = System.currentTimeMillis(),
+    ): Int = urls.indices.firstOrNull { health.shouldAttempt(urls[it], atMillis) } ?: 0
+
+    fun nextAvailableIndex(
+        currentIndex: Int,
+        urls: List<String>,
+        health: LiveStreamHealthStore,
+        atMillis: Long = System.currentTimeMillis(),
+    ): Int? {
+        if (currentIndex + 1 >= urls.size) return null
+        return ((currentIndex + 1) until urls.size).firstOrNull { health.shouldAttempt(urls[it], atMillis) }
+    }
+
+    fun lineLabel(index: Int, streamCount: Int): String {
+        if (streamCount <= 1) return ""
+        return "线路 ${index + 1}/$streamCount"
     }
 }
 
@@ -198,6 +231,29 @@ class LiveSessionController {
 
     fun advanceStreamOrFail(streamCount: Int): Int? {
         val next = LiveStreamFailover.nextIndex(state.streamIndex, streamCount)
+        return applyStreamAdvance(next)
+    }
+
+    fun advanceStreamOrFail(
+        urls: List<String>,
+        health: LiveStreamHealthStore = LiveStreamHealthStore.shared,
+        atMillis: Long = System.currentTimeMillis(),
+    ): Int? {
+        urls.getOrNull(state.streamIndex)?.let { health.recordFailure(it, atMillis) }
+        val next = LiveStreamFailover.nextAvailableIndex(state.streamIndex, urls, health, atMillis)
+        return applyStreamAdvance(next)
+    }
+
+    fun onPrepareTimedOut(
+        urls: List<String>,
+        health: LiveStreamHealthStore = LiveStreamHealthStore.shared,
+        atMillis: Long = System.currentTimeMillis(),
+    ): Int? {
+        if (state.firstFrameRendered) return state.streamIndex
+        return advanceStreamOrFail(urls, health, atMillis)
+    }
+
+    private fun applyStreamAdvance(next: Int?): Int? {
         if (next != null) {
             state = state.copy(
                 streamIndex = next,

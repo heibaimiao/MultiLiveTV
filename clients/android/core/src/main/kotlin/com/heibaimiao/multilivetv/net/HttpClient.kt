@@ -21,6 +21,13 @@ object HttpClient {
         .followSslRedirects(true)
         .build()
 
+    /** Catalog client keeps an 8s call cap; media segments must be allowed to finish. */
+    val mediaOkHttp: OkHttpClient = okHttp.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(NetworkConfig.PLAYBACK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(NetworkConfig.PLAYBACK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     fun get(
         url: String,
         extraHeaders: Map<String, String> = emptyMap(),

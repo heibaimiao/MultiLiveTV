@@ -21,6 +21,7 @@ import com.heibaimiao.multilivetv.parser.PlayParser
 import com.heibaimiao.multilivetv.parser.PlaybackSupport
 import com.heibaimiao.multilivetv.source.SourceCapability
 import com.heibaimiao.multilivetv.source.SourceCollector
+import com.heibaimiao.multilivetv.source.SourceHealthStore
 import com.heibaimiao.multilivetv.source.SourceStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -64,7 +65,9 @@ class VodService(private val store: SourceStore = runCatching { SourceStore() }.
     }
 
     suspend fun search(keyword: String, page: Int = 1): List<VodItem> = coroutineScope {
-        val searchable = store.collectable(SourceCapability.SEARCH)
+        val searchable = SourceHealthStore.shared.filterCollectable(
+            store.collectable(SourceCapability.SEARCH),
+        )
         val mergeable = searchable.map { source ->
             async {
                 val pageResult = runCatching { SourceCollector.search(source, keyword, page) }.getOrNull()

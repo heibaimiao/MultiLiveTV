@@ -1,73 +1,14 @@
 {
   "version": 1,
-  "generated_at": "2026-09-10T16:10:00+08:00",
-  "description": "Apple VOD Source Registry — CMS JSON + EHR663 official platform spiders.",
+  "generated_at": "2026-12-29T12:00:00+08:00",
+  "description": "Apple VOD Source Registry — CMS JSON + EHR663 official platform spiders. 2026-12-29 删除无法播放源：无忧/猫眼/豆瓣。",
   "counts": {
-    "cms_in_app": 29,
+    "cms_in_app": 26,
     "official": 4,
-    "total": 33
+    "total": 30,
+    "cms_enabled": 26
   },
   "sources": [
-    {
-      "source_id": "cms-33",
-      "numericId": 33,
-      "name": "无忧",
-      "type": "cms",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "vip_only": false,
-      "connection": {
-        "endpoint": "https://www.wyvod.com/api.php/provide/vod/",
-        "jx_url": "https://www.playm3u8.cn/jiexi.php?url="
-      },
-      "capabilities": {
-        "search": true,
-        "category": true,
-        "detail": true,
-        "play": true,
-        "pagination": true,
-        "live": false
-      },
-      "adapter": {
-        "type": "cms_json",
-        "parser": "default_cms_parser"
-      },
-      "priority": {
-        "metadata_priority": 480,
-        "play_priority": 480
-      }
-    },
-    {
-      "source_id": "cms-125",
-      "numericId": 125,
-      "name": "猫眼",
-      "type": "cms",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "vip_only": false,
-      "connection": {
-        "endpoint": "https://api.maoyanapi.top/api.php/provide/vod/",
-        "jx_url": "https://www.playm3u8.cn/jiexi.php?url="
-      },
-      "capabilities": {
-        "search": true,
-        "category": true,
-        "detail": true,
-        "play": true,
-        "pagination": true,
-        "live": false
-      },
-      "adapter": {
-        "type": "cms_json",
-        "parser": "default_cms_parser"
-      },
-      "priority": {
-        "metadata_priority": 470,
-        "play_priority": 470
-      }
-    },
     {
       "source_id": "cms-143",
       "numericId": 143,
@@ -94,8 +35,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 460,
-        "play_priority": 460
+        "metadata_priority": 448,
+        "play_priority": 448
       }
     },
     {
@@ -124,8 +65,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 450,
-        "play_priority": 450
+        "metadata_priority": 466,
+        "play_priority": 466
       }
     },
     {
@@ -154,8 +95,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 440,
-        "play_priority": 440
+        "metadata_priority": 462,
+        "play_priority": 462
       }
     },
     {
@@ -184,8 +125,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 430,
-        "play_priority": 430
+        "metadata_priority": 464,
+        "play_priority": 464
       }
     },
     {
@@ -198,7 +139,7 @@
       "inApp": true,
       "vip_only": false,
       "connection": {
-        "endpoint": "http://api.ffzyapi.com/api.php/provide/vod/",
+        "endpoint": "https://cj.ffzyapi.com/api.php/provide/vod/",
         "jx_url": "https://www.playm3u8.cn/jiexi.php?url="
       },
       "capabilities": {
@@ -214,8 +155,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 420,
-        "play_priority": 420
+        "metadata_priority": 454,
+        "play_priority": 454
       }
     },
     {
@@ -244,8 +185,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 410,
-        "play_priority": 410
+        "metadata_priority": 500,
+        "play_priority": 500
       }
     },
     {
@@ -274,8 +215,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 400,
-        "play_priority": 400
+        "metadata_priority": 110,
+        "play_priority": 110
       }
     },
     {
@@ -304,8 +245,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 390,
-        "play_priority": 390
+        "metadata_priority": 515,
+        "play_priority": 515
       }
     },
     {
@@ -334,8 +275,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 380,
-        "play_priority": 380
+        "metadata_priority": 505,
+        "play_priority": 505
       }
     },
     {
@@ -364,8 +305,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 370,
-        "play_priority": 370
+        "metadata_priority": 520,
+        "play_priority": 520
       }
     },
     {
@@ -394,8 +335,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 360,
-        "play_priority": 360
+        "metadata_priority": 442,
+        "play_priority": 442
       }
     },
     {
@@ -424,8 +365,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 350,
-        "play_priority": 350
+        "metadata_priority": 490,
+        "play_priority": 490
       }
     },
     {
@@ -454,8 +395,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 340,
-        "play_priority": 340
+        "metadata_priority": 485,
+        "play_priority": 485
       }
     },
     {
@@ -484,8 +425,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 330,
-        "play_priority": 330
+        "metadata_priority": 472,
+        "play_priority": 472
       }
     },
     {
@@ -498,7 +439,7 @@
       "inApp": true,
       "vip_only": false,
       "connection": {
-        "endpoint": "https://caiji.xgzyapi.com/api.php/provide/vod/",
+        "endpoint": "https://xgzy8.tv/api.php/provide/vod/",
         "jx_url": "https://www.playm3u8.cn/jiexi.php?url="
       },
       "capabilities": {
@@ -514,38 +455,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 320,
-        "play_priority": 320
-      }
-    },
-    {
-      "source_id": "cms-170",
-      "numericId": 170,
-      "name": "豆瓣",
-      "type": "cms",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "vip_only": false,
-      "connection": {
-        "endpoint": "https://dbzy.tv/api.php/provide/vod/",
-        "jx_url": "https://www.playm3u8.cn/jiexi.php?url="
-      },
-      "capabilities": {
-        "search": true,
-        "category": true,
-        "detail": true,
-        "play": true,
-        "pagination": true,
-        "live": false
-      },
-      "adapter": {
-        "type": "cms_json",
-        "parser": "default_cms_parser"
-      },
-      "priority": {
-        "metadata_priority": 310,
-        "play_priority": 310
+        "metadata_priority": 438,
+        "play_priority": 438
       }
     },
     {
@@ -574,8 +485,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 300,
-        "play_priority": 300
+        "metadata_priority": 468,
+        "play_priority": 468
       }
     },
     {
@@ -604,8 +515,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 290,
-        "play_priority": 290
+        "metadata_priority": 478,
+        "play_priority": 478
       }
     },
     {
@@ -634,8 +545,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 280,
-        "play_priority": 280
+        "metadata_priority": 510,
+        "play_priority": 510
       }
     },
     {
@@ -664,8 +575,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 270,
-        "play_priority": 270
+        "metadata_priority": 474,
+        "play_priority": 474
       }
     },
     {
@@ -694,8 +605,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 260,
-        "play_priority": 260
+        "metadata_priority": 476,
+        "play_priority": 476
       }
     },
     {
@@ -724,8 +635,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 250,
-        "play_priority": 250
+        "metadata_priority": 444,
+        "play_priority": 444
       }
     },
     {
@@ -754,8 +665,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 240,
-        "play_priority": 240
+        "metadata_priority": 458,
+        "play_priority": 458
       }
     },
     {
@@ -784,8 +695,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 230,
-        "play_priority": 230
+        "metadata_priority": 495,
+        "play_priority": 495
       }
     },
     {
@@ -814,8 +725,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 220,
-        "play_priority": 220
+        "metadata_priority": 430,
+        "play_priority": 430
       }
     },
     {
@@ -844,8 +755,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 210,
-        "play_priority": 210
+        "metadata_priority": 446,
+        "play_priority": 446
       }
     },
     {
@@ -874,8 +785,8 @@
         "parser": "default_cms_parser"
       },
       "priority": {
-        "metadata_priority": 200,
-        "play_priority": 200
+        "metadata_priority": 450,
+        "play_priority": 450
       }
     },
     {

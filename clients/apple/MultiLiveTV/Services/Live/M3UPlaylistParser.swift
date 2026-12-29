@@ -322,6 +322,26 @@ enum LivePlayback {
         return next < count ? next : nil
     }
 
+    /// First stream not in cooldown; if every URL is cooling, start at 0 so a recovered source can play early.
+    static func preferredURLIndex(
+        urls: [String],
+        health: LiveStreamHealthStore,
+        at date: Date = Date()
+    ) -> Int {
+        urls.indices.first { health.shouldAttempt(url: urls[$0], at: date) } ?? 0
+    }
+
+    /// Skip streams still in the one-hour cooldown. Does not wrap.
+    static func nextAvailableURLIndex(
+        after current: Int,
+        urls: [String],
+        health: LiveStreamHealthStore,
+        at date: Date = Date()
+    ) -> Int? {
+        guard current + 1 < urls.count else { return nil }
+        return ((current + 1)..<urls.count).first { health.shouldAttempt(url: urls[$0], at: date) }
+    }
+
     static func cycleURLIndex(after current: Int, count: Int) -> Int? {
         guard count > 1 else { return nil }
         return (current + 1) % count
@@ -450,5 +470,63 @@ enum LiveHTTP {
     static func isSuccess(_ response: URLResponse) -> Bool {
         guard let http = response as? HTTPURLResponse else { return false }
         return (200...299).contains(http.statusCode)
+    }
+}
+
+/// Process-local cooldown for live playlist / stream URLs.
+/// One failed open parks the URL for an hour; success or an explicit retry clears it.
+final class LiveStreamHealthStore: @unchecked Sendable {
+    static let shared = LiveStreamHealthStore()
+    static let cooldownInterval: TimeInterval = 60 * 60
+
+    private let lock = NSLock()
+    private var cooldownUntilByURL: [String: Date] = [:]
+
+    init() {}
+
+    func recordFailure(url: String, at date: Date = Date()) {
+        let key = Self.key(url)
+        guard !key.isEmpty else { return }
+        lock.lock()
+        cooldownUntilByURL[key] = date.addingTimeInterval(Self.cooldownInterval)
+        lock.unlock()
+    }
+
+    func recordSuccess(url: String) {
+        clear(url)
+    }
+
+    func clear(_ url: String) {
+        let key = Self.key(url)
+        lock.lock()
+        cooldownUntilByURL.removeValue(forKey: key)
+        lock.unlock()
+    }
+
+    func clear(urls: [String]) {
+        lock.lock()
+        for url in urls {
+            cooldownUntilByURL.removeValue(forKey: Self.key(url))
+        }
+        lock.unlock()
+    }
+
+    func shouldAttempt(url: String, at date: Date = Date()) -> Bool {
+        let key = Self.key(url)
+        lock.lock()
+        let until = cooldownUntilByURL[key]
+        lock.unlock()
+        guard let until else { return true }
+        return date >= until
+    }
+
+    func reset() {
+        lock.lock()
+        cooldownUntilByURL.removeAll()
+        lock.unlock()
+    }
+
+    private static func key(_ url: String) -> String {
+        LivePlayback.stripSourceTag(url).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

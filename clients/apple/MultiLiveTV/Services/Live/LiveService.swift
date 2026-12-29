@@ -57,10 +57,15 @@ final class LiveService: ObservableObject {
 
         var playlists: [[LiveGroup]] = []
         var lastError: String?
-        for source in sources {
+        let health = LiveStreamHealthStore.shared
+        var toFetch = sources.filter { health.shouldAttempt(url: $0.url) }
+        if toFetch.isEmpty { toFetch = sources }
+        for source in toFetch {
             do {
                 playlists.append(try await fetchPlaylist(source.url))
+                health.recordSuccess(url: source.url)
             } catch {
+                health.recordFailure(url: source.url)
                 lastError = RequestFailure.userFacingMessage(for: error)
             }
         }

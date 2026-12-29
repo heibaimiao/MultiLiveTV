@@ -1,6 +1,7 @@
 package com.heibaimiao.multilivetv.parser
 
 import com.heibaimiao.multilivetv.source.SourceHealthStore
+import com.heibaimiao.multilivetv.source.VodPlayHealthStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -60,6 +61,7 @@ object PlayLineWeighting {
     var table: PlayLineWeights = PlayLineWeights.bundled
     var ticketEnabled: Boolean = true
     var healthStore: SourceHealthStore = SourceHealthStore.shared
+    var playHealthStore: VodPlayHealthStore = VodPlayHealthStore.shared
     var playPriorityBySourceId: Map<Int, Int> = emptyMap()
 
     fun weight(playFrom: String?, providerId: String? = null, sourceId: Int? = null): Int =
@@ -84,7 +86,8 @@ object PlayLineWeighting {
         }
         val resolved = if (baseWeight > 0) baseWeight else tableW
         val health = sourceId?.let { healthStore.healthScore(it) } ?: 0
-        return resolved + health
+        val play = sourceId?.let { playHealthStore.playScore(it) } ?: 0
+        return resolved + health + play
     }
 
     fun forDetailDisplay(sources: List<com.heibaimiao.multilivetv.model.PlaySource>) =

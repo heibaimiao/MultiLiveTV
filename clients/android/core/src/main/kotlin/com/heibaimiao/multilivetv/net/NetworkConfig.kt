@@ -5,6 +5,7 @@ object NetworkConfig {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     const val CONNECT_TIMEOUT_SECONDS = 5L
     const val REQUEST_TIMEOUT_SECONDS = 8L
+    const val PLAYBACK_READ_TIMEOUT_SECONDS = 30L
 }
 
 object RemoteMediaURL {

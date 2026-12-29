@@ -129,7 +129,7 @@ final class VodService: ObservableObject {
 
     func search(_ keyword: String, page: Int = 1) async throws -> [VodItem] {
         var mergeable: [MergeableVodItem] = []
-        let searchable = store.collectable(capability: \.search)
+        let searchable = SourceHealthStore.shared.filterCollectable(store.collectable(capability: \.search))
 
         await withTaskGroup(of: [MergeableVodItem].self) { group in
             for source in searchable {

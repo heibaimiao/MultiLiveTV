@@ -70,6 +70,7 @@ struct PlayerView: View {
     @State private var didBecomeReady = false
     @State private var didSeekResume = false
     @State private var candidateIndex = 0
+    @State private var attemptedURLs: [String] = []
     @State private var statusMessage = "解析播放地址…"
     @State private var recorder: WatchHistoryRecorder?
 
@@ -113,6 +114,8 @@ struct PlayerView: View {
             } else if let errorMessage {
                 AppErrorView(message: errorMessage) {
                     Task {
+                        VodPlaybackHealth.clearRetry(candidates: candidates, extraURLs: attemptedURLs)
+                        attemptedURLs = []
                         candidateIndex = 0
                         await startPlayback()
                     }
@@ -170,7 +173,12 @@ struct PlayerView: View {
             : "解析播放地址…"
 
         guard let source = vod.source(for: sourceId) else {
-            await failOverOrStop(resolvedURL: episode.url, underlying: "资源站不存在", generation: generation)
+            await failOverOrStop(
+                resolvedURL: episode.url,
+                underlying: "资源站不存在",
+                generation: generation,
+                recordHealth: false
+            )
             return
         }
 
@@ -244,6 +252,12 @@ struct PlayerView: View {
                     didBecomeReady = true
                     startTimeoutTask?.cancel()
                     errorMessage = nil
+                    if !playingLocal {
+                        VodPlaybackHealth.recordDirectSuccess(
+                            url: resolvedURL,
+                            sourceId: activeCandidate.sourceId
+                        )
+                    }
                     seekToResumeIfNeeded(avPlayer)
                     attachTimeObserver(avPlayer)
                 default:
@@ -333,7 +347,12 @@ struct PlayerView: View {
         }
     }
 
-    private func failOverOrStop(resolvedURL: String, underlying: String?, generation: Int) async {
+    private func failOverOrStop(
+        resolvedURL: String,
+        underlying: String?,
+        generation: Int,
+        recordHealth: Bool = true
+    ) async {
         guard RequestGeneration.shouldApply(eventGeneration: generation, currentGeneration: playbackGeneration) else {
             return
         }
@@ -346,6 +365,11 @@ struct PlayerView: View {
             playingLocal = false
             await startPlayback()
             return
+        }
+
+        if recordHealth {
+            attemptedURLs.append(resolvedURL)
+            VodPlaybackHealth.recordDirectFailure(url: resolvedURL, sourceId: activeCandidate.sourceId)
         }
 
         if let next = VodPlaybackFailover.nextIndex(after: candidateIndex, count: candidates.count) {

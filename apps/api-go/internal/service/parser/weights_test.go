@@ -95,11 +95,11 @@ func TestLoadWeightsFile(t *testing.T) {
 	if err := LoadWeightsFile(path); err != nil {
 		t.Fatal(err)
 	}
-	if WeightFor("huo", "", 0) != 1000 {
+	if WeightFor("huo", "", 0) != 1900 {
 		t.Fatalf("loaded huo weight=%d", WeightFor("huo", "", 0))
 	}
-	if WeightFor("", "", 125) != 470 {
-		t.Fatalf("loaded source 125 weight=%d", WeightFor("", "", 125))
+	if WeightFor("", "", 168) != 472 {
+		t.Fatalf("loaded source 168 weight=%d", WeightFor("", "", 168))
 	}
 }
 

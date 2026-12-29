@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.heibaimiao.multilivetv.category.CategoryMatch
 import com.heibaimiao.multilivetv.category.CategoryTree
 import com.heibaimiao.multilivetv.category.CategoryTreeBuilder
+import com.heibaimiao.multilivetv.home.HomeCategorySwitch
 import com.heibaimiao.multilivetv.home.HomeFeed
 import com.heibaimiao.multilivetv.home.HomeFeedCache
 import com.heibaimiao.multilivetv.home.HomeFeedSnapshot
 import com.heibaimiao.multilivetv.model.VodItem
 import com.heibaimiao.multilivetv.net.RequestFailure
+import com.heibaimiao.multilivetv.ui.HomeRefreshPolicy
 import com.heibaimiao.multilivetv.vod.VodService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,44 +75,70 @@ class HomeViewModel(private val vod: VodService) : ViewModel() {
 
     fun selectCategory(slug: String?) {
         val current = _state.value
-        if (slug == current.selectedSlug && current.error == null) return
         if (current.pool.isNotEmpty()) {
             cache.save(currentSnapshot(), current.selectedSlug)
         }
+        when (
+            val decision = HomeCategorySwitch.decide(
+                fromSlug = current.selectedSlug,
+                toSlug = slug,
+                tree = current.tree,
+                cache = { cache.snapshot(it) },
+                errorRetry = current.error != null,
+            )
+        ) {
+            HomeCategorySwitch.Decision.Ignore -> return
+            is HomeCategorySwitch.Decision.Present -> {
+                applySnapshot(slug, decision.snapshot)
+                if (decision.fetch) startCategoryFetch(slug)
+            }
+            HomeCategorySwitch.Decision.LoadNetwork -> {
+                _state.update {
+                    it.copy(
+                        selectedSlug = slug,
+                        pool = emptyList(),
+                        displayCount = 0,
+                        apiPage = 1,
+                        pageCount = 1,
+                        error = null,
+                        loading = true,
+                        loadingMore = false,
+                        refreshing = false,
+                    )
+                }
+                startCategoryFetch(slug)
+            }
+        }
+    }
+
+    private fun applySnapshot(slug: String?, snapshot: HomeFeedSnapshot) {
+        cache.save(snapshot, slug)
+        _state.update {
+            it.copy(
+                selectedSlug = slug,
+                pool = snapshot.pool,
+                displayCount = snapshot.displayCount,
+                apiPage = snapshot.apiPage,
+                pageCount = snapshot.pageCount,
+                error = null,
+                loading = false,
+                loadingMore = false,
+                refreshing = false,
+            )
+        }
+    }
+
+    private fun startCategoryFetch(slug: String?) {
         loadGeneration += 1
         val generation = loadGeneration
         loadJob?.cancel()
-        val cached = cache.snapshot(slug)
-        if (cached != null) {
-            _state.update {
-                it.copy(
-                    selectedSlug = slug,
-                    pool = cached.pool,
-                    displayCount = cached.displayCount,
-                    apiPage = cached.apiPage,
-                    pageCount = cached.pageCount,
-                    error = null,
-                    loading = false,
-                    loadingMore = false,
-                    refreshing = true,
-                )
-            }
-        } else {
-            _state.update {
-                it.copy(
-                    selectedSlug = slug,
-                    pool = emptyList(),
-                    displayCount = 0,
-                    apiPage = 1,
-                    pageCount = 1,
-                    error = null,
-                    loading = true,
-                    loadingMore = false,
-                    refreshing = false,
-                )
-            }
-        }
-        fetchPage(slug, page = 1, replace = true, generation = generation)
+        fetchPage(
+            slug,
+            page = 1,
+            replace = true,
+            generation = generation,
+            kind = HomeRefreshPolicy.FetchKind.CategorySelect,
+        )
     }
 
     fun refresh() {
@@ -118,8 +146,14 @@ class HomeViewModel(private val vod: VodService) : ViewModel() {
         loadGeneration += 1
         val generation = loadGeneration
         loadJob?.cancel()
-        _state.update { it.copy(refreshing = true, error = null) }
-        fetchPage(current.selectedSlug, page = 1, replace = true, generation = generation)
+        _state.update { it.copy(refreshing = current.pool.isNotEmpty(), error = null) }
+        fetchPage(
+            current.selectedSlug,
+            page = 1,
+            replace = true,
+            generation = generation,
+            kind = HomeRefreshPolicy.FetchKind.PullToRefresh,
+        )
     }
 
     fun loadMore() {
@@ -136,21 +170,35 @@ class HomeViewModel(private val vod: VodService) : ViewModel() {
         ) {
             is HomeFeed.LoadMoreAction.Reveal -> _state.update { it.copy(displayCount = action.displayCount) }
             is HomeFeed.LoadMoreAction.Fetch -> {
+                if (loadJob?.isActive == true) return
                 loadGeneration += 1
-                fetchPage(current.selectedSlug, action.page, replace = false, generation = loadGeneration)
+                fetchPage(
+                    current.selectedSlug,
+                    action.page,
+                    replace = false,
+                    generation = loadGeneration,
+                    kind = HomeRefreshPolicy.FetchKind.Page,
+                )
             }
             HomeFeed.LoadMoreAction.Idle -> Unit
         }
     }
 
-    private fun fetchPage(slug: String?, page: Int, replace: Boolean, generation: Int) {
+    private fun fetchPage(
+        slug: String?,
+        page: Int,
+        replace: Boolean,
+        generation: Int,
+        kind: HomeRefreshPolicy.FetchKind,
+    ) {
         loadJob = viewModelScope.launch {
             _state.update {
+                val flags = HomeRefreshPolicy.flags(kind, it.pool.isEmpty())
                 it.copy(
                     selectedSlug = slug,
-                    loading = replace && it.pool.isEmpty(),
-                    loadingMore = !replace,
-                    refreshing = replace && it.pool.isNotEmpty(),
+                    loading = flags.loading,
+                    loadingMore = flags.loadingMore,
+                    refreshing = flags.refreshing,
                     error = null,
                 )
             }

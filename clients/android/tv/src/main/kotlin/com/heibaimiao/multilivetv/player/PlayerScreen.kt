@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -35,10 +36,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
@@ -48,17 +47,23 @@ import com.heibaimiao.multilivetv.history.WatchHistoryDisplay
 import com.heibaimiao.multilivetv.history.WatchHistoryProgress
 import com.heibaimiao.multilivetv.history.WatchHistoryRecorder
 import com.heibaimiao.multilivetv.history.WatchHistoryStore
-import com.heibaimiao.multilivetv.live.LiveCatalog
 import com.heibaimiao.multilivetv.live.LiveChannel
 import com.heibaimiao.multilivetv.live.LiveChannelNav
 import com.heibaimiao.multilivetv.live.LiveGroup
+import com.heibaimiao.multilivetv.live.LiveOsdPolicy
+import com.heibaimiao.multilivetv.live.LivePlayback
+import com.heibaimiao.multilivetv.live.LivePlayTimeout
+import com.heibaimiao.multilivetv.live.LiveSessionController
+import com.heibaimiao.multilivetv.live.LiveStreamFailover
+import com.heibaimiao.multilivetv.live.LiveStreamHealthStore
 import com.heibaimiao.multilivetv.live.VodMediaProbe
-import com.heibaimiao.multilivetv.net.HttpClient
 import com.heibaimiao.multilivetv.net.NetworkConfig
 import com.heibaimiao.multilivetv.parser.PlaybackCandidate
 import com.heibaimiao.multilivetv.parser.PlaybackSupport
 import com.heibaimiao.multilivetv.parser.VodPlaybackFailover
+import com.heibaimiao.multilivetv.parser.VodPlaybackHealth
 import com.heibaimiao.multilivetv.ui.AppTheme
+import com.heibaimiao.multilivetv.ui.TvAction
 import com.heibaimiao.multilivetv.vod.VodService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -79,39 +84,69 @@ fun PlayerScreen(
     val context = LocalContext.current
     val candidates = request.candidates
     var index by remember { mutableIntStateOf(0) }
+    var retryNonce by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("正在解析播放地址…") }
     var ready by remember { mutableStateOf(false) }
+    var terminalError by remember { mutableStateOf<String?>(null) }
     var mediaUrl by remember { mutableStateOf<String?>(null) }
     var headers by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var firstFrameRendered by remember { mutableStateOf(false) }
+    val attemptedUrls = remember { mutableListOf<String>() }
     val recorder = remember(history) { WatchHistoryRecorder(history) }
     val requestState = rememberUpdatedState(request)
     val indexState = rememberUpdatedState(index)
+    val mediaUrlState = rememberUpdatedState(mediaUrl)
+    val firstFrameState = rememberUpdatedState(firstFrameRendered)
+
+    fun failCurrent(url: String, message: String, recordHealth: Boolean) {
+        val currentIndex = indexState.value
+        val candidate = candidates.getOrNull(currentIndex)
+        if (recordHealth && candidate != null) {
+            attemptedUrls += url
+            VodPlaybackHealth.recordDirectFailure(url, candidate.sourceId)
+        }
+        val next = VodPlaybackFailover.nextIndex(currentIndex, candidates.size)
+        if (next != null) {
+            index = next
+        } else {
+            status = message
+            terminalError = message
+            ready = false
+        }
+    }
+
+    val failCurrentState = rememberUpdatedState<(String, String, Boolean) -> Unit> { url, message, recordHealth ->
+        failCurrent(url, message, recordHealth)
+    }
+
+    fun retryPlayback() {
+        VodPlaybackHealth.clearRetry(candidates, attemptedUrls)
+        attemptedUrls.clear()
+        terminalError = null
+        index = 0
+        retryNonce += 1
+    }
 
     val player = remember {
-        val httpFactory = OkHttpDataSource.Factory(HttpClient.okHttp)
-            .setUserAgent(NetworkConfig.USER_AGENT)
-        ExoPlayer.Builder(context)
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                        VodPlayerHud.MIN_BUFFER_MS,
-                        VodPlayerHud.MAX_BUFFER_MS,
-                        VodPlayerHud.PLAYBACK_BUFFER_MS,
-                        VodPlayerHud.REBUFFER_MS,
-                    )
-                    .setPrioritizeTimeOverSizeThresholds(true)
-                    .build(),
-            )
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-            .apply {
-                if (!WatchHistoryDisplay.showPlayingOverlay) {
-                    trackSelectionParameters = trackSelectionParameters
-                        .buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                        .build()
-                }
+        PlaybackExo.build(
+            context,
+            loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    VodPlayerHud.MIN_BUFFER_MS,
+                    VodPlayerHud.MAX_BUFFER_MS,
+                    VodPlayerHud.PLAYBACK_BUFFER_MS,
+                    VodPlayerHud.REBUFFER_MS,
+                )
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build(),
+        ).apply {
+            if (!WatchHistoryDisplay.showPlayingOverlay) {
+                trackSelectionParameters = trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
             }
+        }
     }
 
     fun capture(force: Boolean) {
@@ -122,14 +157,13 @@ fun PlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                val next = VodPlaybackFailover.nextIndex(indexState.value, candidates.size)
-                if (next != null) {
-                    index = next
-                } else {
-                    status = PlaybackSupport.userFacingError(mediaUrl.orEmpty(), error.message)
-                    ready = false
-                }
+                val url = mediaUrlState.value.orEmpty()
+                failCurrentState.value(url, PlaybackSupport.userFacingError(url, error.message), true)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -138,6 +172,11 @@ fun PlayerScreen(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) capture(true)
+                if (playbackState == Player.STATE_READY) {
+                    val candidate = candidates.getOrNull(indexState.value) ?: return
+                    val url = mediaUrlState.value ?: return
+                    VodPlaybackHealth.recordDirectSuccess(url, candidate.sourceId)
+                }
             }
         }
         player.addListener(listener)
@@ -156,12 +195,15 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(index, candidates) {
+    LaunchedEffect(index, candidates, retryNonce) {
         ready = false
         mediaUrl = null
+        terminalError = null
+        firstFrameRendered = false
         val candidate = candidates.getOrNull(index)
         if (candidate == null) {
             status = "没有可播放的线路"
+            terminalError = status
             return@LaunchedEffect
         }
         status = if (candidates.size > 1) {
@@ -173,23 +215,13 @@ fun PlayerScreen(
         val parsed = runCatching { vod.parsePlay(candidate.sourceId, candidate.episode.url) }.getOrNull()
         val url = parsed?.url ?: candidate.episode.url
         if (!PlaybackSupport.isDirectMediaURL(url)) {
-            val next = VodPlaybackFailover.nextIndex(index, candidates.size)
-            if (next != null) {
-                index = next
-                return@LaunchedEffect
-            }
-            status = PlaybackSupport.userFacingError(url, null)
+            failCurrent(url, PlaybackSupport.userFacingError(url, null), recordHealth = false)
             return@LaunchedEffect
         }
         val playHeaders = source?.let { PlaybackSupport.httpHeaders(it, url) } ?: mapOf("User-Agent" to NetworkConfig.USER_AGENT)
         val playable = withContext(Dispatchers.IO) { VodMediaProbe.isLikelyPlayable(url, playHeaders) }
         if (!playable) {
-            val next = VodPlaybackFailover.nextIndex(index, candidates.size)
-            if (next != null) {
-                index = next
-                return@LaunchedEffect
-            }
-            status = "播放失败，请换线路重试"
+            failCurrent(url, "播放失败，请换线路重试", recordHealth = true)
             return@LaunchedEffect
         }
         headers = playHeaders
@@ -200,25 +232,29 @@ fun PlayerScreen(
 
     LaunchedEffect(mediaUrl, headers) {
         val url = mediaUrl ?: return@LaunchedEffect
-        val httpFactory = OkHttpDataSource.Factory(HttpClient.okHttp)
-            .setUserAgent(headers["User-Agent"] ?: NetworkConfig.USER_AGENT)
-            .setDefaultRequestProperties(headers)
+        firstFrameRendered = false
         player.setMediaSource(
-            DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(url)),
+            PlaybackExo.mediaSourceFactory(headers).createMediaSource(MediaItem.fromUri(url)),
         )
         player.prepare()
         val resumeAt = request.resumePositionMs
         if (resumeAt > 0L) player.seekTo(resumeAt)
         player.playWhenReady = true
         capture(true)
+        delay(LivePlayTimeout.PREPARE_MS)
+        if (LivePlayTimeout.isExpired(LivePlayTimeout.PREPARE_MS, firstFrameState.value)) {
+            failCurrent(url, PlaybackSupport.userFacingError(url, "播放超时"), recordHealth = true)
+        }
     }
 
     PlayerStage(
         player = player,
         ready = ready,
         status = status,
+        subtitle = LiveStreamFailover.lineLabel(index, candidates.size).ifEmpty { null },
         onClose = onClose,
         onSeekCommitted = { capture(true) },
+        onRetry = if (terminalError != null) ::retryPlayback else null,
     )
 }
 
@@ -228,20 +264,60 @@ fun LivePlayerScreen(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val health = LiveStreamHealthStore.shared
+    val controller = remember { LiveSessionController() }
     var current by remember { mutableStateOf(session.channel) }
+    var streamIndex by remember {
+        mutableIntStateOf(LiveStreamFailover.preferredIndex(session.channel.urls, health))
+    }
+    var retryNonce by remember { mutableIntStateOf(0) }
     var osd by remember { mutableStateOf(session.channel.name) }
     var failed by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onClose)
 
+    val stream = current.streams.getOrNull(streamIndex)
+    val url = stream?.url.orEmpty()
+    val urlState = rememberUpdatedState(url)
+    val currentState = rememberUpdatedState(current)
+    val lineLabel = LiveStreamFailover.lineLabel(streamIndex, current.streams.size)
+
     val player = remember {
-        ExoPlayer.Builder(context).build()
+        PlaybackExo.build(context)
     }
+
+    fun failOverOrStop(message: String, timedOut: Boolean) {
+        val channel = currentState.value
+        val next = if (timedOut) {
+            controller.onPrepareTimedOut(channel.urls, health)
+        } else {
+            controller.advanceStreamOrFail(channel.urls, health)
+        }
+        if (next != null) {
+            streamIndex = next
+        } else {
+            failed = message
+        }
+    }
+
+    fun retryPlayback() {
+        val channel = currentState.value
+        health.clear(channel.urls)
+        streamIndex = LiveStreamFailover.preferredIndex(channel.urls, health)
+        failed = null
+        retryNonce += 1
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                controller.onFirstFrameRendered()
+                health.recordSuccess(urlState.value)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                failed = PlaybackSupport.userFacingError(
-                    current.streams.firstOrNull()?.url.orEmpty(),
-                    error.message,
+                failOverOrStop(
+                    PlaybackSupport.userFacingError(urlState.value, error.message),
+                    timedOut = false,
                 )
             }
         }
@@ -252,23 +328,34 @@ fun LivePlayerScreen(
         }
     }
 
-    LaunchedEffect(current.id) {
+    LaunchedEffect(current.id, streamIndex, retryNonce) {
         failed = null
-        osd = current.name
-        val stream = LiveCatalog.firstPlayableStream(current)
-        if (stream == null) {
+        val channel = current
+        osd = LiveOsdPolicy.switchLabel(channel.name, lineLabel)
+        val playStream = channel.streams.getOrNull(streamIndex)
+        if (playStream == null || playStream.url.isEmpty()) {
             failed = "当前频道无法播放"
             return@LaunchedEffect
         }
-        val headers = stream.headers.ifEmpty { mapOf("User-Agent" to NetworkConfig.USER_AGENT) }
-        val httpFactory = OkHttpDataSource.Factory(HttpClient.okHttp)
-            .setUserAgent(headers["User-Agent"] ?: NetworkConfig.USER_AGENT)
-            .setDefaultRequestProperties(headers)
-        player.setMediaSource(DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(stream.url)))
+        controller.beginSwitch(channel, streamIndex)
+        val headers = playStream.headers.ifEmpty { mapOf("User-Agent" to NetworkConfig.USER_AGENT) }
+        player.setMediaSource(
+            PlaybackExo.mediaSourceFactory(headers).createMediaSource(liveMediaItem(playStream.url)),
+        )
         player.prepare()
         player.playWhenReady = true
-        delay(2_400)
-        if (osd == current.name) osd = ""
+        delay(LivePlayTimeout.PREPARE_MS)
+        if (LivePlayTimeout.isExpired(LivePlayTimeout.PREPARE_MS, controller.state.firstFrameRendered)) {
+            failOverOrStop("无法播放", timedOut = true)
+        }
+    }
+
+    LaunchedEffect(current.id, streamIndex, retryNonce) {
+        val shown = LiveOsdPolicy.switchLabel(current.name, lineLabel)
+        delay(LiveOsdPolicy.AUTO_HIDE_MS)
+        if (LiveOsdPolicy.shouldHide(osd, shown)) {
+            osd = LiveOsdPolicy.watchLabel()
+        }
     }
 
     val focus = remember { FocusRequester() }
@@ -288,7 +375,11 @@ fun LivePlayerScreen(
                     else -> null
                 }
                 if (zap != null) {
-                    LiveChannelNav.step(session.group, current, zap)?.let { current = it }
+                    LiveChannelNav.step(session.group, current, zap)?.let { next ->
+                        current = next
+                        streamIndex = LiveStreamFailover.preferredIndex(next.urls, health)
+                        failed = null
+                    }
                     true
                 } else {
                     false
@@ -297,15 +388,17 @@ fun LivePlayerScreen(
     ) {
         PlayerSurface(player, fillScreen = true)
         if (failed != null) {
-            Text(
-                failed!!,
-                color = Color.White,
-                modifier = Modifier
+            Column(
+                Modifier
                     .align(Alignment.Center)
                     .padding(32.dp)
                     .background(Color.Black.copy(alpha = 0.7f))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(failed!!, color = Color.White)
+                TvAction("重试", onClick = { retryPlayback() })
+            }
         }
         if (WatchHistoryDisplay.showPlayingOverlay && osd.isNotEmpty()) {
             Text(
@@ -326,8 +419,10 @@ private fun PlayerStage(
     player: ExoPlayer,
     ready: Boolean,
     status: String,
+    subtitle: String? = null,
     onClose: () -> Unit,
     onSeekCommitted: () -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
     var hudVisible by remember { mutableStateOf(true) }
@@ -468,16 +563,27 @@ private fun PlayerStage(
                 modifier = Modifier.fillMaxSize(),
             )
             if (WatchHistoryDisplay.showPlayingOverlay && status.isNotEmpty()) {
-                Text(
-                    status,
-                    color = Color.White,
-                    modifier = Modifier
+                Column(
+                    Modifier
                         .align(Alignment.TopStart)
                         .padding(32.dp),
-                )
+                ) {
+                    Text(status, color = Color.White)
+                    if (!subtitle.isNullOrEmpty()) {
+                        Text(subtitle, color = Color.White.copy(alpha = 0.8f))
+                    }
+                }
             }
         } else {
-            Text(status, color = AppTheme.textSecondary, modifier = Modifier.align(Alignment.Center))
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(status, color = AppTheme.textSecondary)
+                if (onRetry != null) {
+                    TvAction("重试", onRetry)
+                }
+            }
         }
     }
 }
@@ -535,3 +641,9 @@ private fun captureWatchHistory(
         force = force,
     )
 }
+
+private fun liveMediaItem(url: String): MediaItem =
+    MediaItem.Builder()
+        .setUri(url)
+        .setMimeType(LivePlayback.mimeType(url))
+        .build()

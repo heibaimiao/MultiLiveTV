@@ -650,9 +650,11 @@ func testDisplayPlaySourcesKeepsWeightedOrder() {
     )
     PlayLineWeighting.playPriorityBySourceId = [:]
     PlayLineWeighting.healthStore = SourceHealthStore()
+    PlayLineWeighting.playHealthStore = VodPlayHealthStore()
     defer {
         PlayLineWeighting.table = .bundled
         PlayLineWeighting.healthStore = .shared
+        PlayLineWeighting.playHealthStore = .shared
     }
 
     let sources = [
@@ -758,6 +760,147 @@ func testVodPlaybackFailoverBuildsBackupCandidates() {
     assertEqual(VodPlaybackFailover.nextIndex(after: 1, count: 2) == nil, true, "stop after last candidate")
 }
 
+func testVodUrlCooldownSkipsFailedBackupUntilHour() {
+    let urlHealth = LiveStreamHealthStore()
+    let t0 = Date(timeIntervalSince1970: 4_000_000)
+    let dead = "https://dead.example/a/index.m3u8"
+    let ok = "https://ok.example/b/index.m3u8"
+    let sources = [
+        PlaySource(name: "死", key: "a", episodes: [Episode(name: "1", url: dead)], sourceId: 10, playFrom: "a"),
+        PlaySource(name: "活", key: "b", episodes: [Episode(name: "1", url: ok)], sourceId: 20, playFrom: "b"),
+    ]
+    urlHealth.recordFailure(url: dead, at: t0)
+    let skipped = VodPlaybackFailover.candidates(
+        playSources: sources,
+        selectedIndex: 1,
+        episode: sources[1].episodes[0],
+        fallbackSourceId: 20,
+        urlHealth: urlHealth,
+        at: t0
+    )
+    assertEqual(skipped.map(\.episode.url), [ok], "cooled backup dropped from candidates")
+    let later = t0.addingTimeInterval(60 * 60)
+    let recovered = VodPlaybackFailover.candidates(
+        playSources: sources,
+        selectedIndex: 1,
+        episode: sources[1].episodes[0],
+        fallbackSourceId: 20,
+        urlHealth: urlHealth,
+        at: later
+    )
+    assertEqual(recovered.map(\.episode.url), [ok, dead], "hour later cooled url returns")
+    let keepSelected = VodPlaybackFailover.candidates(
+        playSources: sources,
+        selectedIndex: 0,
+        episode: sources[0].episodes[0],
+        fallbackSourceId: 10,
+        urlHealth: urlHealth,
+        at: t0
+    )
+    assertEqual(keepSelected.map(\.episode.url), [dead, ok], "user-selected line kept while cooling")
+}
+
+func testVodPlayFailDemotesSourceThenSuccessRestores() {
+    let play = VodPlayHealthStore()
+    PlayLineWeighting.playHealthStore = play
+    PlayLineWeighting.healthStore = SourceHealthStore()
+    PlayLineWeighting.table = PlayLineWeights(
+        version: 2,
+        defaultWeight: 100,
+        byPlayFrom: ["bf": 900, "hn": 800],
+        byProviderId: [:],
+        bySourceId: nil
+    )
+    PlayLineWeighting.playPriorityBySourceId = [:]
+    defer {
+        PlayLineWeighting.playHealthStore = .shared
+        PlayLineWeighting.healthStore = .shared
+        PlayLineWeighting.table = .bundled
+    }
+    let t0 = Date()
+    play.recordFailure(sourceId: 143, at: t0)
+    play.recordFailure(sourceId: 143, at: t0)
+    play.recordFailure(sourceId: 143, at: t0)
+    let bf = PlayLineWeighting.annotate(
+        PlaySource(name: "暴风", key: "bf", episodes: [Episode(name: "1", url: "https://bf.example/1.m3u8")], sourceId: 143, playFrom: "bf"),
+        rawPlayFrom: "bf"
+    )
+    let hn = PlayLineWeighting.annotate(
+        PlaySource(name: "红牛", key: "hn", episodes: [Episode(name: "1", url: "https://hn.example/1.m3u8")], sourceId: 164, playFrom: "hn"),
+        rawPlayFrom: "hn"
+    )
+    assertEqual(PlayLineWeighting.sort([bf, hn]).map(\.key), ["hn", "bf"], "3 play fails demote source behind healthy")
+    play.recordSuccess(sourceId: 143, at: t0)
+    let restored = PlayLineWeighting.annotate(
+        PlaySource(name: "暴风", key: "bf", episodes: [Episode(name: "1", url: "https://bf.example/1.m3u8")], sourceId: 143, playFrom: "bf"),
+        rawPlayFrom: "bf"
+    )
+    assertEqual(PlayLineWeighting.sort([restored, hn]).map(\.key), ["bf", "hn"], "play success restores ranking")
+}
+
+func testCatalogFailuresDoNotWriteUrlCooldown() {
+    let catalog = SourceHealthStore()
+    let urls = LiveStreamHealthStore()
+    for _ in 0..<5 { catalog.recordFailure(numericId: 33) }
+    assertEqual(catalog.shouldCollect(numericId: 33), false, "catalog cooldown skips collect")
+    assertEqual(urls.shouldAttempt(url: "https://x.example/a.m3u8"), true, "catalog fail does not park play URL")
+}
+
+func testPlayFailuresDoNotSkipCollect() {
+    let catalog = SourceHealthStore()
+    let play = VodPlayHealthStore()
+    play.recordFailure(sourceId: 33)
+    play.recordFailure(sourceId: 33)
+    play.recordFailure(sourceId: 33)
+    assertEqual(catalog.shouldCollect(numericId: 33), true, "play fails leave search fan-out open")
+    assertEqual(play.playScore(for: 33), -200, "play penalty applied")
+}
+
+func testVodRetryClearsCandidateUrlCooldown() {
+    let urlHealth = LiveStreamHealthStore()
+    let t0 = Date(timeIntervalSince1970: 6_000_000)
+    let ep = Episode(name: "1", url: "https://a.example/1.m3u8")
+    let candidates = [PlaybackCandidate(sourceId: 10, episode: ep)]
+    urlHealth.recordFailure(url: ep.url, at: t0)
+    assertEqual(urlHealth.shouldAttempt(url: ep.url, at: t0), false, "url is cooling")
+    let previous = VodPlaybackHealth.urlStore
+    VodPlaybackHealth.urlStore = urlHealth
+    defer { VodPlaybackHealth.urlStore = previous }
+    VodPlaybackHealth.clearRetry(candidates: candidates)
+    assertEqual(urlHealth.shouldAttempt(url: ep.url, at: t0), true, "retry clears candidate URL cooldown")
+}
+
+func testOfficialTicketNotCooledAndStaysAboveCMS() {
+    let urlHealth = LiveStreamHealthStore()
+    let play = VodPlayHealthStore()
+    let previousURL = VodPlaybackHealth.urlStore
+    let previousPlay = VodPlaybackHealth.playStore
+    VodPlaybackHealth.urlStore = urlHealth
+    VodPlaybackHealth.playStore = play
+    PlayLineWeighting.playHealthStore = play
+    PlayLineWeighting.healthStore = SourceHealthStore()
+    defer {
+        VodPlaybackHealth.urlStore = previousURL
+        VodPlaybackHealth.playStore = previousPlay
+        PlayLineWeighting.playHealthStore = .shared
+        PlayLineWeighting.healthStore = .shared
+    }
+    VodPlaybackHealth.recordDirectFailure(url: "resolve://ticket", sourceId: 901)
+    assertEqual(urlHealth.shouldAttempt(url: "resolve://ticket"), true, "ticket URL is not cooled")
+    play.recordFailure(sourceId: 164)
+    play.recordFailure(sourceId: 164)
+    play.recordFailure(sourceId: 164)
+    let official = PlayLineWeighting.annotate(
+        PlaySource(name: "腾讯", key: "qq", episodes: [Episode(name: "1", url: "resolve://x")], sourceId: nil, mode: "ticket", playFrom: "qq"),
+        rawPlayFrom: "qq"
+    )
+    let cms = PlayLineWeighting.annotate(
+        PlaySource(name: "红牛", key: "hn", episodes: [Episode(name: "1", url: "https://a.com/a.m3u8")], sourceId: 164, playFrom: "hnm3u8"),
+        rawPlayFrom: "hnm3u8"
+    )
+    assertEqual(PlayLineWeighting.sort([cms, official]).map(\.key), ["qq", "hn"], "play penalty does not drop official below CMS")
+}
+
 func testPlayLineWeightsSourceIdFallback() {
     PlayLineWeighting.table = PlayLineWeights(
         version: 2,
@@ -768,9 +911,11 @@ func testPlayLineWeightsSourceIdFallback() {
     )
     PlayLineWeighting.playPriorityBySourceId = [:]
     PlayLineWeighting.healthStore = SourceHealthStore()
+    PlayLineWeighting.playHealthStore = VodPlayHealthStore()
     defer {
         PlayLineWeighting.table = .bundled
         PlayLineWeighting.healthStore = .shared
+        PlayLineWeighting.playHealthStore = .shared
     }
 
     let low = PlayLineWeighting.annotate(
@@ -2353,6 +2498,44 @@ func testMergeMetadataPrefersHigherPriorityThenCompleteness() {
     assertEqual(merged.vodContent, "很长的简介内容", "content from more complete source")
 }
 
+func testSourceHealthCooldownExpiresAfterOneHour() {
+    let health = SourceHealthStore()
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    for _ in 0..<5 { health.recordFailure(numericId: 143, at: t0) }
+    assertEqual(health.shouldCollect(numericId: 143, at: t0), false, "unhealthy source skipped during cooldown")
+    assertEqual(health.shouldCollect(numericId: 143, at: t0.addingTimeInterval(60 * 60)), true, "probe allowed after 1 hour")
+    health.recordSuccess(numericId: 143, at: t0.addingTimeInterval(60 * 60))
+    assertEqual(health.status(for: 143).healthy, true, "success after cooldown restores health")
+    let a = source(143, "虎牙")
+    let b = source(164, "红牛")
+    for _ in 0..<5 { health.recordFailure(numericId: 143, at: t0) }
+    assertEqual(health.filterCollectable([a, b], at: t0).map(\.id), [164], "cooldown source dropped from fan-out")
+}
+
+func testLiveStreamCooldownSkipsThenRetriesAfterHour() {
+    let health = LiveStreamHealthStore()
+    let t0 = Date(timeIntervalSince1970: 2_000_000)
+    let urls = ["https://a/1.m3u8", "https://a/2.m3u8", "https://a/3.m3u8"]
+    health.recordFailure(url: urls[0], at: t0)
+    assertEqual(LivePlayback.preferredURLIndex(urls: urls, health: health, at: t0), 1, "skip cooled first stream")
+    assertEqual(
+        LivePlayback.nextAvailableURLIndex(after: 0, urls: urls, health: health, at: t0) ?? -1,
+        1,
+        "failover skips cooled url"
+    )
+    health.recordFailure(url: urls[1], at: t0)
+    assertEqual(
+        LivePlayback.nextAvailableURLIndex(after: 1, urls: urls, health: health, at: t0) ?? -1,
+        2,
+        "second fail moves to third"
+    )
+    let later = t0.addingTimeInterval(60 * 60)
+    assertEqual(health.shouldAttempt(url: urls[0], at: later), true, "hour later first stream is attempted again")
+    assertEqual(LivePlayback.preferredURLIndex(urls: urls, health: health, at: later), 0, "recovered first stream preferred")
+    health.recordSuccess(url: urls[0])
+    assertEqual(health.shouldAttempt(url: urls[0], at: t0), true, "success clears cooldown")
+}
+
 func testSourceHealthFailureThresholdDoesNotDisable() {
     let health = SourceHealthStore()
     for _ in 0..<4 {
@@ -2376,6 +2559,7 @@ func testEffectivePlayScoreAppliesHealthPenalty() {
     let health = SourceHealthStore()
     for _ in 0..<5 { health.recordFailure(numericId: 33) }
     PlayLineWeighting.healthStore = health
+    PlayLineWeighting.playHealthStore = VodPlayHealthStore()
     PlayLineWeighting.table = PlayLineWeights(
         version: 2,
         defaultWeight: 100,
@@ -2386,6 +2570,7 @@ func testEffectivePlayScoreAppliesHealthPenalty() {
     PlayLineWeighting.playPriorityBySourceId = [:]
     defer {
         PlayLineWeighting.healthStore = .shared
+        PlayLineWeighting.playHealthStore = .shared
         PlayLineWeighting.table = .bundled
     }
 
@@ -2659,6 +2844,12 @@ enum LogicTests {
         testDirectMediaURLRequiresPathExtension()
         testPreferredPlayableIndexSkipsSharePages()
         testVodPlaybackFailoverBuildsBackupCandidates()
+        testVodUrlCooldownSkipsFailedBackupUntilHour()
+        testVodPlayFailDemotesSourceThenSuccessRestores()
+        testCatalogFailuresDoNotWriteUrlCooldown()
+        testPlayFailuresDoNotSkipCollect()
+        testVodRetryClearsCandidateUrlCooldown()
+        testOfficialTicketNotCooledAndStaysAboveCMS()
         testPlayLineWeightsSourceIdFallback()
         testCategoryMatchDropsComedyFromActionList()
         testCategoryMatchParentKeepsAllMovieChildren()
@@ -2770,6 +2961,8 @@ enum LogicTests {
         testMacCMSSourceParserBuildsSourceMovie()
         testMergeMetadataPrefersHigherPriorityThenCompleteness()
         testSourceHealthFailureThresholdDoesNotDisable()
+        testSourceHealthCooldownExpiresAfterOneHour()
+        testLiveStreamCooldownSkipsThenRetriesAfterHour()
         testEffectivePlayScoreAppliesHealthPenalty()
         testAppDeepLinkStillUsesNumericSourceId()
         testWatchHistoryStoreUpsertsSameVideo()

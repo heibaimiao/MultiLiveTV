@@ -5,6 +5,27 @@ struct PlaybackCandidate: Hashable {
     let episode: Episode
 }
 
+enum VodPlaybackHealth {
+    static var urlStore: LiveStreamHealthStore = .shared
+    static var playStore: VodPlayHealthStore = .shared
+
+    static func recordDirectFailure(url: String, sourceId: Int, at date: Date = Date()) {
+        guard PlaybackSupport.isDirectMediaURL(url) else { return }
+        urlStore.recordFailure(url: url, at: date)
+        playStore.recordFailure(sourceId: sourceId, at: date)
+    }
+
+    static func recordDirectSuccess(url: String, sourceId: Int) {
+        guard PlaybackSupport.isDirectMediaURL(url) else { return }
+        urlStore.recordSuccess(url: url)
+        playStore.recordSuccess(sourceId: sourceId)
+    }
+
+    static func clearRetry(candidates: [PlaybackCandidate], extraURLs: [String] = []) {
+        urlStore.clear(urls: candidates.map(\.episode.url) + extraURLs)
+    }
+}
+
 enum VodPlaybackFailover {
     /// Primary line first, then other weighted playable lines for the same episode slot.
     static func candidates(
@@ -12,7 +33,9 @@ enum VodPlaybackFailover {
         selectedIndex: Int,
         episode: Episode,
         fallbackSourceId: Int,
-        maxCandidates: Int = 4
+        maxCandidates: Int = 4,
+        urlHealth: LiveStreamHealthStore = VodPlaybackHealth.urlStore,
+        at date: Date = Date()
     ) -> [PlaybackCandidate] {
         guard !playSources.isEmpty else {
             return [PlaybackCandidate(sourceId: fallbackSourceId, episode: episode)]
@@ -26,26 +49,52 @@ enum VodPlaybackFailover {
         var result: [PlaybackCandidate] = []
         var seen = Set<String>()
 
-        func append(_ source: PlaySource, ep: Episode) {
+        func append(_ source: PlaySource, ep: Episode, force: Bool) {
             let sourceId = source.sourceId ?? fallbackSourceId
             let key = "\(sourceId)|\(ep.url)"
             guard seen.insert(key).inserted else { return }
+            if !force,
+               PlaybackSupport.isDirectMediaURL(ep.url),
+               !urlHealth.shouldAttempt(url: ep.url, at: date) {
+                return
+            }
             result.append(PlaybackCandidate(sourceId: sourceId, episode: ep))
         }
 
-        append(selected, ep: episode)
+        append(selected, ep: episode, force: true)
 
-        let ordered = PlayLineWeighting.sort(playSources)
+        let ordered = playSources.sorted { lhs, rhs in
+            let ls = livePlayScore(lhs)
+            let rs = livePlayScore(rhs)
+            if ls != rs { return ls > rs }
+            let lp = playabilityScore(lhs)
+            let rp = playabilityScore(rhs)
+            if lp != rp { return lp > rp }
+            return lhs.episodes.count > rhs.episodes.count
+        }
         for source in ordered {
             if source.key == selected.key { continue }
             guard let ep = episodeMatching(source: source, episodeIndex: episodeIndex, preferredName: episode.name) else {
                 continue
             }
             guard PlaybackSupport.isDirectMediaURL(ep.url) else { continue }
-            append(source, ep: ep)
+            append(source, ep: ep, force: false)
             if result.count >= maxCandidates { break }
         }
         return result
+    }
+
+    private static func livePlayScore(_ source: PlaySource) -> Int {
+        PlayLineWeighting.effectivePlayScore(
+            playFrom: source.playFrom ?? source.key,
+            providerId: source.providerId,
+            sourceId: source.sourceId,
+            baseWeight: 0
+        )
+    }
+
+    private static func playabilityScore(_ source: PlaySource) -> Int {
+        source.episodes.filter { PlaybackSupport.isDirectMediaURL($0.url) }.count
     }
 
     static func nextIndex(after index: Int, count: Int) -> Int? {

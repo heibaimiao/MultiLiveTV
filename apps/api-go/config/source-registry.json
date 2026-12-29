@@ -1,42 +1,15 @@
 {
   "version": 1,
-  "generated_at": "2026-09-10T16:10:00+08:00",
-  "description": "现网 MacCMS 采集站 + EHR663 官方平台脚本 + Apple 直播源注册表。",
+  "generated_at": "2026-12-29T12:00:00+08:00",
+  "description": "现网 MacCMS 采集站 + EHR663 官方平台脚本 + Apple 直播源注册表。2026-12-29 删除无法播放源：无忧/猫眼/豆瓣。",
   "counts": {
-    "cms_in_app": 29,
+    "cms_in_app": 26,
     "official": 4,
     "live": 1,
-    "total": 34
+    "total": 31,
+    "cms_enabled": 26
   },
   "sources": [
-    {
-      "id": "cms-33",
-      "numericId": 33,
-      "name": "无忧",
-      "type": "cms_api",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "url": "https://www.wyvod.com/api.php/provide/vod/",
-      "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-      "origin": [
-        "sources.json"
-      ]
-    },
-    {
-      "id": "cms-125",
-      "numericId": 125,
-      "name": "猫眼",
-      "type": "cms_api",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "url": "https://api.maoyanapi.top/api.php/provide/vod/",
-      "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-      "origin": [
-        "sources.json"
-      ]
-    },
     {
       "id": "cms-143",
       "numericId": 143,
@@ -101,7 +74,7 @@
       "protocol": "json",
       "enabled": true,
       "inApp": true,
-      "url": "http://api.ffzyapi.com/api.php/provide/vod/",
+      "url": "https://cj.ffzyapi.com/api.php/provide/vod/",
       "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
       "origin": [
         "sources.json"
@@ -241,21 +214,7 @@
       "protocol": "json",
       "enabled": true,
       "inApp": true,
-      "url": "https://caiji.xgzyapi.com/api.php/provide/vod/",
-      "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-      "origin": [
-        "sources.json"
-      ]
-    },
-    {
-      "id": "cms-170",
-      "numericId": 170,
-      "name": "豆瓣",
-      "type": "cms_api",
-      "protocol": "json",
-      "enabled": true,
-      "inApp": true,
-      "url": "https://dbzy.tv/api.php/provide/vod/",
+      "url": "https://xgzy8.tv/api.php/provide/vod/",
       "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
       "origin": [
         "sources.json"
@@ -418,11 +377,11 @@
     {
       "id": "live-1",
       "numericId": 1,
-      "name": "广东深圳组播",
+      "name": "IPTV",
       "type": "live_m3u",
       "enabled": true,
       "inApp": true,
-      "url": "http://iptv.cqshushu.com/index.php?s=Gewn-MCWGCizQSii0Xu4BQ&t=multicast&channels=1&format=m3u",
+      "url": "https://daily-m.vsilea.com/YOUR_TOKEN/iptv/interface.m3u",
       "origin": [
         "clients/apple/.../lives.json",
         "clients/android/.../lives.json"

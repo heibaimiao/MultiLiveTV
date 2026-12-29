@@ -1,21 +1,5 @@
 [
   {
-    "id": 33,
-    "name": "无忧",
-    "url": "https://www.wyvod.com/api.php/provide/vod/",
-    "flag": 0,
-    "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-    "vip_only": false
-  },
-  {
-    "id": 125,
-    "name": "猫眼",
-    "url": "https://api.maoyanapi.top/api.php/provide/vod/",
-    "flag": 0,
-    "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-    "vip_only": false
-  },
-  {
     "id": 143,
     "name": "虎牙",
     "url": "https://www.huyaapi.com/api.php/provide/vod/at/json",
@@ -50,7 +34,7 @@
   {
     "id": 159,
     "name": "非凡",
-    "url": "http://api.ffzyapi.com/api.php/provide/vod/",
+    "url": "https://cj.ffzyapi.com/api.php/provide/vod/",
     "flag": 0,
     "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
     "vip_only": false
@@ -130,15 +114,7 @@
   {
     "id": 169,
     "name": "西瓜",
-    "url": "https://caiji.xgzyapi.com/api.php/provide/vod/",
-    "flag": 0,
-    "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
-    "vip_only": false
-  },
-  {
-    "id": 170,
-    "name": "豆瓣",
-    "url": "https://dbzy.tv/api.php/provide/vod/",
+    "url": "https://xgzy8.tv/api.php/provide/vod/",
     "flag": 0,
     "jx_url": "https://www.playm3u8.cn/jiexi.php?url=",
     "vip_only": false

@@ -205,11 +205,10 @@ fun MultiLiveTVApp(container: AppContainer, useRail: Boolean) {
                     if (channel == null) {
                         nav.popBackStack()
                     } else {
-                        val stream = LiveCatalog.firstPlayableStream(channel)
-                        if (stream == null) {
+                        if (LiveCatalog.firstPlayableStream(channel) == null) {
                             nav.popBackStack()
                         } else {
-                            LivePlayerScreen(stream.url, stream.headers, channel.name) { nav.popBackStack() }
+                            LivePlayerScreen(channel) { nav.popBackStack() }
                         }
                     }
                 }

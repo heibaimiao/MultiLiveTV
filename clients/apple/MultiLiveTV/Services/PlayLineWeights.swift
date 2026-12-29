@@ -75,6 +75,7 @@ enum PlayLineWeighting {
     /// Apple clients currently show official lines only, so keep enabled.
     static var ticketEnabled: Bool = true
     static var healthStore: SourceHealthStore = .shared
+    static var playHealthStore: VodPlayHealthStore = .shared
     /// Optional play_priority lookup from Source registry (numericId → priority).
     static var playPriorityBySourceId: [Int: Int] = [:]
 
@@ -116,7 +117,8 @@ enum PlayLineWeighting {
         }
         let resolved = baseWeight > 0 ? baseWeight : tableW
         let health = sourceId.map { healthStore.healthScore(for: $0) } ?? 0
-        return resolved + health
+        let play = sourceId.map { playHealthStore.playScore(for: $0) } ?? 0
+        return resolved + health + play
     }
 
     /// Detail UI: keep every line, sorted by effective play weight (official platforms rank first).

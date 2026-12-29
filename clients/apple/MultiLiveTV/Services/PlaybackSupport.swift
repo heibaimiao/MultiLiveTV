@@ -94,7 +94,7 @@ enum PlaybackSupport {
             }
             return "播放失败，请换线路重试"
         }
-        return "当前线路为网页链接，App 无法直接播放。请换带 m3u8 的线路（如猫眼、无忧、影剧）。"
+        return "当前线路为网页链接，App 无法直接播放。请换带 m3u8 的线路（如影剧、豪华）。"
     }
 
     static func mappedSystemPlaybackFailure(_ message: String?) -> String? {

@@ -190,6 +190,8 @@ object M3UPlaylistParser {
 }
 
 object LivePlayback {
+    const val HLS_MIME = "application/x-mpegURL"
+
     fun stripSourceTag(url: String): String {
         val trimmed = url.trim()
         val dollar = trimmed.indexOf('$')
@@ -197,6 +199,17 @@ object LivePlayback {
         val suffix = trimmed.substring(dollar + 1)
         if ('=' in suffix || '&' in suffix || '/' in suffix || "://" in suffix) return trimmed
         return trimmed.substring(0, dollar)
+    }
+
+    /** ExoPlayer infers HLS only from path extension; vsilea IDs have none. */
+    fun mimeType(url: String): String {
+        val path = stripSourceTag(url).substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".mpd") -> "application/dash+xml"
+            path.endsWith(".flv") -> "video/x-flv"
+            path.endsWith(".mp4") -> "video/mp4"
+            else -> HLS_MIME
+        }
     }
 
     fun prefersVLC(url: String): Boolean {

@@ -16,12 +16,17 @@ import com.heibaimiao.multilivetv.model.PlaySource
 import com.heibaimiao.multilivetv.model.Source
 import com.heibaimiao.multilivetv.model.VodItem
 import com.heibaimiao.multilivetv.model.VodVariant
+import com.heibaimiao.multilivetv.live.LiveStreamHealthStore
 import com.heibaimiao.multilivetv.parser.PlayLineWeighting
+import com.heibaimiao.multilivetv.parser.PlaybackCandidate
 import com.heibaimiao.multilivetv.parser.PlaybackSeek
 import com.heibaimiao.multilivetv.parser.PlaybackSupport
 import com.heibaimiao.multilivetv.parser.PlayParser
 import com.heibaimiao.multilivetv.parser.VodPlaybackFailover
+import com.heibaimiao.multilivetv.parser.VodPlaybackHealth
+import com.heibaimiao.multilivetv.source.SourceHealthStore
 import com.heibaimiao.multilivetv.source.SourceStore
+import com.heibaimiao.multilivetv.source.VodPlayHealthStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -48,6 +53,21 @@ class ClientLogicTest {
     private fun source(id: Int, name: String, enabled: Boolean = true) = Source.legacy(
         id, name, "https://example.com/$id/", flag = if (enabled) 0 else 1,
     )
+
+    @Test
+    fun sourceHealthCooldownExpiresAfterOneHour() {
+        val health = SourceHealthStore()
+        val t0 = 1_000_000L
+        repeat(5) { health.recordFailure(143, t0) }
+        assertFalse(health.shouldCollect(143, t0))
+        assertTrue(health.shouldCollect(143, t0 + SourceHealthStore.COOLDOWN_MS))
+        health.recordSuccess(143, t0 + SourceHealthStore.COOLDOWN_MS)
+        assertTrue(health.status(143).healthy)
+        val a = source(143, "虎牙")
+        val b = source(164, "红牛")
+        repeat(5) { health.recordFailure(143, t0) }
+        assertEquals(listOf(164), health.filterCollectable(listOf(a, b), t0).map { it.id })
+    }
 
     @Test
     fun sourceStoreDropsDisabledAndVip() {
@@ -79,6 +99,8 @@ class ClientLogicTest {
         val store = SourceStore()
         assertTrue(store.enabled().isNotEmpty())
         assertTrue(store.enabled().none { it.vipOnly == true })
+        assertTrue(store.all().none { it.id in setOf(33, 125, 170) })
+        assertEquals(26, store.enabled().count { it.type == "cms" })
     }
 
     @Test
@@ -247,31 +269,31 @@ class ClientLogicTest {
 
     @Test
     fun parentAllUsesChildTypeIdsNotEmptyParent() {
-        val ids = UnifiedCategories.listTypeIds("movie", 33)
+        val ids = UnifiedCategories.listTypeIds("movie", 146)
         assertTrue(ids.isNotEmpty())
         assertFalse(1 in ids)
-        assertTrue(5 in ids)
         assertTrue(6 in ids)
+        assertTrue(8 in ids)
     }
 
     @Test
     fun leafCategoryKeepsSingleTypeId() {
-        assertEquals(listOf(5), UnifiedCategories.listTypeIds("movie-action", 33))
+        assertEquals(listOf(6), UnifiedCategories.listTypeIds("movie-action", 146))
     }
 
     @Test
     fun parentAllPlanUsesTwoSourcesAndChildTypes() {
-        val sourceIds = listOf(33, 125, 143, 146, 157, 158, 159, 160)
+        val sourceIds = listOf(143, 146, 157, 158, 159, 160)
         val plan = UnifiedFetchPlan.requests("movie", sourceIds)
-        assertEquals(setOf(33, 125), plan.map { it.sourceId }.toSet())
+        assertEquals(setOf(143, 146), plan.map { it.sourceId }.toSet())
         assertTrue(plan.none { it.typeId == 1 })
-        assertTrue(plan.any { it.sourceId == 33 && it.typeId == 5 })
+        assertTrue(plan.any { it.sourceId == 143 && it.typeId == 9 })
         assertTrue(plan.size > 2)
     }
 
     @Test
     fun leafPlanKeepsOneRequestPerSource() {
-        val sourceIds = listOf(33, 125, 143, 146, 157, 158, 159, 160, 161)
+        val sourceIds = listOf(143, 146, 157, 158, 159, 160, 161)
         val plan = UnifiedFetchPlan.requests("movie-action", sourceIds)
         assertEquals(3, UnifiedFetchPlan.LEAF_SOURCE_LIMIT)
         assertEquals(UnifiedFetchPlan.LEAF_SOURCE_LIMIT, plan.size)
@@ -282,7 +304,7 @@ class ClientLogicTest {
 
     @Test
     fun parentPlanWaitsForTwoPagesNotFourSources() {
-        val plan = UnifiedFetchPlan.requests("movie", listOf(33, 125, 143, 146))
+        val plan = UnifiedFetchPlan.requests("movie", listOf(143, 146, 157, 158))
         assertTrue(plan.size > 2)
         assertEquals(2, UnifiedFetchPlan.minCompletedPages(plan))
     }
@@ -352,6 +374,154 @@ class ClientLogicTest {
         )
         assertEquals(null, VodPlaybackFailover.nextIndex(2, 3))
         assertEquals(1, VodPlaybackFailover.nextIndex(0, 3))
+    }
+
+    @Test
+    fun vodUrlCooldownSkipsFailedBackupUntilHour() {
+        val urlHealth = LiveStreamHealthStore()
+        val t0 = 4_000_000L
+        val dead = "https://dead.example/a/index.m3u8"
+        val ok = "https://ok.example/b/index.m3u8"
+        val sources = listOf(
+            PlaySource("死", "a", listOf(Episode("1", dead)), 10, playFrom = "a"),
+            PlaySource("活", "b", listOf(Episode("1", ok)), 20, playFrom = "b"),
+        )
+        urlHealth.recordFailure(dead, t0)
+        val skipped = VodPlaybackFailover.candidates(
+            playSources = sources,
+            selectedIndex = 1,
+            episode = sources[1].episodes.first(),
+            fallbackSourceId = 20,
+            urlHealth = urlHealth,
+            atMillis = t0,
+        )
+        assertEquals(listOf(ok), skipped.map { it.episode.url })
+        val recovered = VodPlaybackFailover.candidates(
+            playSources = sources,
+            selectedIndex = 1,
+            episode = sources[1].episodes.first(),
+            fallbackSourceId = 20,
+            urlHealth = urlHealth,
+            atMillis = t0 + LiveStreamHealthStore.COOLDOWN_MS,
+        )
+        assertEquals(listOf(ok, dead), recovered.map { it.episode.url })
+        val keepSelected = VodPlaybackFailover.candidates(
+            playSources = sources,
+            selectedIndex = 0,
+            episode = sources[0].episodes.first(),
+            fallbackSourceId = 10,
+            urlHealth = urlHealth,
+            atMillis = t0,
+        )
+        assertEquals(listOf(dead, ok), keepSelected.map { it.episode.url })
+    }
+
+    @Test
+    fun vodPlayFailDemotesSourceThenSuccessRestores() {
+        val play = VodPlayHealthStore()
+        val previousPlay = PlayLineWeighting.playHealthStore
+        val previousCatalog = PlayLineWeighting.healthStore
+        val previousTable = PlayLineWeighting.table
+        PlayLineWeighting.playHealthStore = play
+        PlayLineWeighting.healthStore = SourceHealthStore()
+        PlayLineWeighting.table = com.heibaimiao.multilivetv.parser.PlayLineWeights(
+            version = 2,
+            defaultWeight = 100,
+            byPlayFrom = mapOf("bf" to 900, "hn" to 800),
+            byProviderId = emptyMap(),
+            bySourceId = emptyMap(),
+        )
+        try {
+            val t0 = System.currentTimeMillis()
+            repeat(3) { play.recordFailure(143, t0) }
+            val bf = PlayLineWeighting.annotate(
+                PlaySource("暴风", "bf", listOf(Episode("1", "https://bf.example/1.m3u8")), 143, playFrom = "bf"),
+                rawPlayFrom = "bf",
+            )
+            val hn = PlayLineWeighting.annotate(
+                PlaySource("红牛", "hn", listOf(Episode("1", "https://hn.example/1.m3u8")), 164, playFrom = "hn"),
+                rawPlayFrom = "hn",
+            )
+            assertEquals(listOf("hn", "bf"), PlayLineWeighting.sort(listOf(bf, hn)).map { it.key })
+            play.recordSuccess(143, t0)
+            val restored = PlayLineWeighting.annotate(
+                PlaySource("暴风", "bf", listOf(Episode("1", "https://bf.example/1.m3u8")), 143, playFrom = "bf"),
+                rawPlayFrom = "bf",
+            )
+            assertEquals(listOf("bf", "hn"), PlayLineWeighting.sort(listOf(restored, hn)).map { it.key })
+        } finally {
+            PlayLineWeighting.playHealthStore = previousPlay
+            PlayLineWeighting.healthStore = previousCatalog
+            PlayLineWeighting.table = previousTable
+        }
+    }
+
+    @Test
+    fun catalogFailuresDoNotWriteUrlCooldown() {
+        val catalog = SourceHealthStore()
+        val urls = LiveStreamHealthStore()
+        repeat(5) { catalog.recordFailure(33) }
+        assertFalse(catalog.shouldCollect(33))
+        assertTrue(urls.shouldAttempt("https://x.example/a.m3u8"))
+    }
+
+    @Test
+    fun playFailuresDoNotSkipCollect() {
+        val catalog = SourceHealthStore()
+        val play = VodPlayHealthStore()
+        repeat(3) { play.recordFailure(33) }
+        assertTrue(catalog.shouldCollect(33))
+        assertEquals(-200, play.playScore(33))
+    }
+
+    @Test
+    fun vodRetryClearsCandidateUrlCooldown() {
+        val urlHealth = LiveStreamHealthStore()
+        val t0 = 6_000_000L
+        val ep = Episode("1", "https://a.example/1.m3u8")
+        urlHealth.recordFailure(ep.url, t0)
+        assertFalse(urlHealth.shouldAttempt(ep.url, t0))
+        val previous = VodPlaybackHealth.urlStore
+        VodPlaybackHealth.urlStore = urlHealth
+        try {
+            VodPlaybackHealth.clearRetry(listOf(PlaybackCandidate(10, ep)))
+            assertTrue(urlHealth.shouldAttempt(ep.url, t0))
+        } finally {
+            VodPlaybackHealth.urlStore = previous
+        }
+    }
+
+    @Test
+    fun officialTicketNotCooledAndStaysAboveCms() {
+        val urlHealth = LiveStreamHealthStore()
+        val play = VodPlayHealthStore()
+        val previousURL = VodPlaybackHealth.urlStore
+        val previousPlayHealth = VodPlaybackHealth.playStore
+        val previousPlay = PlayLineWeighting.playHealthStore
+        val previousCatalog = PlayLineWeighting.healthStore
+        VodPlaybackHealth.urlStore = urlHealth
+        VodPlaybackHealth.playStore = play
+        PlayLineWeighting.playHealthStore = play
+        PlayLineWeighting.healthStore = SourceHealthStore()
+        try {
+            VodPlaybackHealth.recordDirectFailure("resolve://ticket", 901)
+            assertTrue(urlHealth.shouldAttempt("resolve://ticket"))
+            repeat(3) { play.recordFailure(164) }
+            val official = PlayLineWeighting.annotate(
+                PlaySource("腾讯", "qq", listOf(Episode("1", "resolve://x")), null, mode = "ticket", playFrom = "qq"),
+                rawPlayFrom = "qq",
+            )
+            val cms = PlayLineWeighting.annotate(
+                PlaySource("红牛", "hn", listOf(Episode("1", "https://a.com/a.m3u8")), 164, playFrom = "hnm3u8"),
+                rawPlayFrom = "hnm3u8",
+            )
+            assertEquals(listOf("qq", "hn"), PlayLineWeighting.sort(listOf(cms, official)).map { it.key })
+        } finally {
+            VodPlaybackHealth.urlStore = previousURL
+            VodPlaybackHealth.playStore = previousPlayHealth
+            PlayLineWeighting.playHealthStore = previousPlay
+            PlayLineWeighting.healthStore = previousCatalog
+        }
     }
 
     @Test

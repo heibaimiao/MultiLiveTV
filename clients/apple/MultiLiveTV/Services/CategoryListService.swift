@@ -252,9 +252,10 @@ enum CategoryListService {
         store: SourceStore,
         slug: String?,
         page: Int,
-        hours: Int? = nil
+        hours: Int? = nil,
+        health: SourceHealthStore = .shared
     ) async throws -> ListResult {
-        let enabled = store.collectable(capability: \.category)
+        let enabled = health.filterCollectable(store.collectable(capability: \.category))
         guard !enabled.isEmpty else {
             throw URLError(.resourceUnavailable)
         }

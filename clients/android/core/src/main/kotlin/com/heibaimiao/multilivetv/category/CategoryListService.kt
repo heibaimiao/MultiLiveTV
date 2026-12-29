@@ -58,7 +58,7 @@ object CategoryListService {
             SourceCollector.list(source, pg, typeId, hrs, health)
         },
     ): ListResult {
-        val enabled = store.collectable(SourceCapability.CATEGORY)
+        val enabled = health.filterCollectable(store.collectable(SourceCapability.CATEGORY))
         if (enabled.isEmpty()) throw VodClientException("资源站不可用")
         val sourceIds = enabled
             .sortedByDescending { store.metadataPriority(it.id) + health.healthScore(it.id) }

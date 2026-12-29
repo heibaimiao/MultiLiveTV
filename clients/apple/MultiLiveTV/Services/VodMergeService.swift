@@ -206,7 +206,7 @@ enum VodMergeService {
         vodId: String,
         primary: VodItemRaw
     ) async -> DetailResponse {
-        let searchable = store.collectable(capability: \.search)
+        let searchable = SourceHealthStore.shared.filterCollectable(store.collectable(capability: \.search))
 
         struct Match {
             let source: Source

@@ -2,11 +2,13 @@ package com.heibaimiao.multilivetv
 
 import com.heibaimiao.multilivetv.live.LiveChannel
 import com.heibaimiao.multilivetv.live.LiveGroup
+import com.heibaimiao.multilivetv.live.LivePlayTimeout
 import com.heibaimiao.multilivetv.live.LivePreviewPolicy
 import com.heibaimiao.multilivetv.live.LiveSelectionSync
 import com.heibaimiao.multilivetv.live.LiveSessionController
 import com.heibaimiao.multilivetv.live.LiveStream
 import com.heibaimiao.multilivetv.live.LiveStreamFailover
+import com.heibaimiao.multilivetv.live.LiveStreamHealthStore
 import com.heibaimiao.multilivetv.live.LiveUiMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,5 +115,50 @@ class LiveSessionControllerTest {
         assertEquals(2, LiveStreamFailover.nextIndex(1, urls.size))
         assertNull(LiveStreamFailover.nextIndex(2, urls.size))
         assertNull(LiveStreamFailover.nextIndex(0, 0))
+    }
+
+    @Test
+    fun streamCooldownSkipsFailedUrlThenRetriesAfterHour() {
+        val health = LiveStreamHealthStore()
+        val t0 = 2_000_000L
+        val urls = listOf("https://a/1.m3u8", "https://a/2.m3u8", "https://a/3.m3u8")
+        health.recordFailure(urls[0], t0)
+        assertEquals(1, LiveStreamFailover.preferredIndex(urls, health, t0))
+        assertEquals(1, LiveStreamFailover.nextAvailableIndex(0, urls, health, t0))
+        health.recordFailure(urls[1], t0)
+        assertEquals(2, LiveStreamFailover.nextAvailableIndex(1, urls, health, t0))
+        val later = t0 + LiveStreamHealthStore.COOLDOWN_MS
+        assertTrue(health.shouldAttempt(urls[0], later))
+        assertEquals(0, LiveStreamFailover.preferredIndex(urls, health, later))
+        health.recordSuccess(urls[0])
+        assertTrue(health.shouldAttempt(urls[0], t0))
+    }
+
+    @Test
+    fun prepareTimeoutIs15sAndOnlyFiresWithoutFirstFrame() {
+        assertEquals(15_000L, LivePlayTimeout.PREPARE_MS)
+        assertFalse(LivePlayTimeout.isExpired(elapsedMs = 14_999L, firstFrameRendered = false))
+        assertTrue(LivePlayTimeout.isExpired(elapsedMs = 15_000L, firstFrameRendered = false))
+        assertFalse(LivePlayTimeout.isExpired(elapsedMs = 20_000L, firstFrameRendered = true))
+    }
+
+    @Test
+    fun prepareTimeoutAdvancesToNextLineLikePlayerError() {
+        val ctrl = LiveSessionController()
+        val ch = channel("CCTV1", urls = listOf("https://a/1.m3u8", "https://a/2.m3u8"))
+        ctrl.beginSwitch(ch, streamIndex = 0)
+        val health = LiveStreamHealthStore()
+        val next = ctrl.onPrepareTimedOut(ch.urls, health, atMillis = 1_000L)
+        assertEquals(1, next)
+        assertEquals(1, ctrl.state.streamIndex)
+        assertFalse(health.shouldAttempt("https://a/1.m3u8", 1_000L))
+        assertTrue(health.shouldAttempt("https://a/2.m3u8", 1_000L))
+    }
+
+    @Test
+    fun lineLabelShowsIndexWhenChannelHasMultipleStreams() {
+        assertEquals("", LiveStreamFailover.lineLabel(index = 0, streamCount = 1))
+        assertEquals("", LiveStreamFailover.lineLabel(index = 0, streamCount = 0))
+        assertEquals("线路 2/3", LiveStreamFailover.lineLabel(index = 1, streamCount = 3))
     }
 }

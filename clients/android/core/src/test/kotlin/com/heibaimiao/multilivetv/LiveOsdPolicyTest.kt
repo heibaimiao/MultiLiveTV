@@ -11,6 +11,8 @@ class LiveOsdPolicyTest {
     @Test
     fun switchLabelTrimsChannelName() {
         assertEquals("北京卫视4K", LiveOsdPolicy.switchLabel("  北京卫视4K  "))
+        assertEquals("北京卫视4K", LiveOsdPolicy.switchLabel("北京卫视4K", ""))
+        assertEquals("北京卫视4K  线路 2/3", LiveOsdPolicy.switchLabel(" 北京卫视4K ", "线路 2/3"))
     }
 
     @Test

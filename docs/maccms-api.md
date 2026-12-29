@@ -254,19 +254,20 @@ m3u8 直链通常可直接播；`yun` 云播多为站点页，需 `jx_url` 解�
 
 ## 6. 本仓库已接入的源
 
-`flag: 0` 启用。`id` 为站内源编号，不是 MacCMS 的 `vod_id`。
+`flag: 0` 启用，`flag: 1` 停用。`id` 为站内源编号，不是 MacCMS 的 `vod_id`。  
+2026-12-29 探测：无忧 / 猫眼 / 豆瓣停用；西瓜改 `xgzy8.tv`；非凡改 HTTPS。
 
 | id | 名称 | 基址 | play_from | 备注 |
 | ---: | --- | --- | --- | --- |
-| 33 | 无忧 | `https://www.wyvod.com/api.php/provide/vod/` | 视站而定 | 无公开帮助页 |
-| 125 | 猫眼 | `https://api.maoyanapi.top/api.php/provide/vod/` | `mym3u8` | [帮助](http://www.maoyanzy.com/maoyanzy/help.html) |
+| 33 | 无忧 | `https://www.wyvod.com/api.php/provide/vod/` | 视站而定 | **停用**（`flag=1`），站点 403 |
+| 125 | 猫眼 | `https://api.maoyanapi.top/api.php/provide/vod/` | `mym3u8` | **停用**（`flag=1`），采集 500。[帮助](http://www.maoyanzy.com/maoyanzy/help.html) |
 | 143 | 虎牙 | `https://www.huyaapi.com/api.php/provide/vod/at/json` | `hym3u8` / `hyyun` | [帮助](https://huyazy.net/index.php/help) |
 | 146 | 影剧 | `https://caiji.maotaizy.cc/api.php/provide/vod/at/josn/` | `mtm3u8` / `mtyun` | 路径是 `josn` 不是 `json`。[帮助](https://caiji.maotaizy.cc/index.php/help) |
 | 157 | 光速 | `https://api.guangsuapi.com/api.php/provide/vod/` | `gsm3u8` / `gsyun` | [帮助](https://www.guangsuzy.com/index.php/help) |
 | 158 | 魔都 | `https://www.mdzyapi.com/api.php/provide/vod/` | `modum3u8` | |
-| 159 | 非凡 | `http://api.ffzyapi.com/api.php/provide/vod/` | `ffm3u8` / `feifan` | HTTPS 备用 `https://cj.ffzyapi.com/api.php/provide/vod/`。[帮助](https://ffzy5.tv/help/) |
+| 159 | 非凡 | `https://cj.ffzyapi.com/api.php/provide/vod/` | `ffm3u8` / `feifan` | 原 HTTP `api.ffzyapi.com` 已换 HTTPS。[帮助](https://ffzy5.tv/help/) |
 | 160 | 量子 | `https://cj.lziapi.com/api.php/provide/vod/` | `lzm3u8` / `liangzi` | [帮助](https://lzizy.net/help/) |
-| 161 | 暴风 | `https://bfzyapi.com/api.php/provide/vod/` | `bfzym3u8` | |
+| 161 | 暴风 | `https://bfzyapi.com/api.php/provide/vod/` | `bfzym3u8` | 采集可用，CDN 大量 404；权重压到最低 |
 | 162 | 极速 | `https://jszyapi.com/api.php/provide/vod/` | `jsm3u8` / `jsyun` | [帮助](https://jisuzy.com/index.php/help/index.html) |
 | 163 | 速播 | `https://subocaiji.com/api.php/provide/vod/` | `subm3u8` / `subyun` | 与新浪共用 CDN `play.xluuss.com`。[帮助](https://www.subozy.com/index.php/help) |
 | 164 | 红牛 | `https://www.hongniuzy2.com/api.php/provide/vod/` | `hnm3u8` / `hnyun` | [帮助](https://hongniuzy.tv/help/) |
@@ -274,8 +275,8 @@ m3u8 直链通常可直接播；`yun` 云播多为站点页，需 `jx_url` 解�
 | 166 | 索尼 | `https://suonizy.com/api.php/provide/vod/` | `snm3u8` | |
 | 167 | 无印 | `https://api.wsyzy.net/api.php/provide/vod/` | `wsym3u8` | [帮助](https://www.wsyzy.cc/help/) |
 | 168 | 新浪 | `https://api.xinlangapi.com/xinlangapi.php/provide/vod/` | `xlm3u8` / `xlyun` | 文件名是 `xinlangapi.php` 不是 `api.php`。[帮助](https://www.xinlangzy.com/index.php/help/index.html) |
-| 169 | 西瓜 | `https://caiji.xgzyapi.com/api.php/provide/vod/` | `xiguam3u8` / `xigua` | [帮助](https://xgzy8.tv/help/) |
-| 170 | 豆瓣 | `https://dbzy.tv/api.php/provide/vod/` | `dbm3u8` / `dbyun` | `caiji.dbzy.tv` 当前 SSL 不稳定。[帮助](https://dbzy.tv/index.php/help) |
+| 169 | 西瓜 | `https://xgzy8.tv/api.php/provide/vod/` | `xiguam3u8` / `xigua` | 原 `caiji.xgzyapi.com` 返回 HTML。[帮助](https://xgzy8.tv/help/) |
+| 170 | 豆瓣 | `https://dbzy.tv/api.php/provide/vod/` | `dbm3u8` / `dbyun` | **停用**（`flag=1`），SSL 中断。[帮助](https://dbzy.tv/index.php/help) |
 | 171 | 1080 | `https://api.1080zyku.com/inc/api_mac10.php` | `1080zyk` | 非标准 `api.php/provide/vod/`，参数相同 |
 | 172 | 爱坤 | `https://ikunzyapi.com/api.php/provide/vod/` | `ikm3u8` | |
 | 173 | 豪华 | `https://hhzyapi.com/api.php/provide/vod/` | `hhm3u8` / `hhyun` | [帮助](https://www.haohuaziyuan.com/index.php/help/index.html) |

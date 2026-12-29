@@ -11,6 +11,7 @@ import com.heibaimiao.multilivetv.parser.PlayLineWeighting
 import com.heibaimiao.multilivetv.parser.PlayParser
 import com.heibaimiao.multilivetv.source.SourceCapability
 import com.heibaimiao.multilivetv.source.SourceCollector
+import com.heibaimiao.multilivetv.source.SourceHealthStore
 import com.heibaimiao.multilivetv.source.SourceStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -196,7 +197,9 @@ object VodMergeService {
         primary: VodItemRaw,
         knownVariants: List<VodVariant> = emptyList(),
     ): DetailResponse = coroutineScope {
-        val searchable = store.collectable(SourceCapability.SEARCH)
+        val searchable = SourceHealthStore.shared.filterCollectable(
+            store.collectable(SourceCapability.SEARCH),
+        )
             .sortedByDescending { store.metadataPriority(it.id) + store.playPriority(it.id) }
         val plan = enrichPlan(source.id, vodId, knownVariants, searchable.map { it.id })
         data class Match(val source: Source, val vodId: String)

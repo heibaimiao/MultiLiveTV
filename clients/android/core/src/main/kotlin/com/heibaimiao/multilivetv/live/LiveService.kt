@@ -13,10 +13,14 @@ class LiveService(private val store: LiveStore = runCatching { LiveStore() }.get
         if (sources.isEmpty()) return@withContext emptyList<LiveGroup>() to "请在 lives.json 填写 M3U 地址"
         val playlists = mutableListOf<List<LiveGroup>>()
         var lastError: String? = null
-        for (source in sources) {
+        val health = LiveStreamHealthStore.shared
+        val toFetch = sources.filter { health.shouldAttempt(it.url) }.ifEmpty { sources }
+        for (source in toFetch) {
             try {
                 playlists += fetchPlaylist(source.url)
+                health.recordSuccess(source.url)
             } catch (error: Exception) {
+                health.recordFailure(source.url)
                 lastError = when (error) {
                     is IOException -> error.message ?: RequestFailure.userFacingMessage(error)
                     else -> RequestFailure.userFacingMessage(error)

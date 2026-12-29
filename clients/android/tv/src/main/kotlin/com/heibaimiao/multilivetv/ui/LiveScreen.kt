@@ -49,9 +49,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
@@ -65,6 +63,8 @@ import com.heibaimiao.multilivetv.live.LiveChannel
 import com.heibaimiao.multilivetv.live.LiveChannelMemory
 import com.heibaimiao.multilivetv.live.LiveGroup
 import com.heibaimiao.multilivetv.live.LiveOsdPolicy
+import com.heibaimiao.multilivetv.live.LivePlayback
+import com.heibaimiao.multilivetv.live.LivePlayTimeout
 import com.heibaimiao.multilivetv.live.LivePlayerPhase
 import com.heibaimiao.multilivetv.live.LivePlayerPresentation
 import com.heibaimiao.multilivetv.live.LivePreviewPhase
@@ -73,9 +73,11 @@ import com.heibaimiao.multilivetv.live.LiveResume
 import com.heibaimiao.multilivetv.live.LiveSelectionSync
 import com.heibaimiao.multilivetv.live.LiveService
 import com.heibaimiao.multilivetv.live.LiveSessionController
+import com.heibaimiao.multilivetv.live.LiveStreamFailover
+import com.heibaimiao.multilivetv.live.LiveStreamHealthStore
 import com.heibaimiao.multilivetv.live.LiveUiMode
-import com.heibaimiao.multilivetv.net.HttpClient
 import com.heibaimiao.multilivetv.net.NetworkConfig
+import com.heibaimiao.multilivetv.player.PlaybackExo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,6 +105,7 @@ fun LiveScreen(
     var didInitialFocus by remember { mutableStateOf(false) }
     var osd by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
+    var prepareTimeoutJob by remember { mutableStateOf<Job?>(null) }
 
     val channelFocusById = remember { mutableMapOf<String, FocusRequester>() }
     val watchFocus = remember { FocusRequester() }
@@ -128,7 +131,7 @@ fun LiveScreen(
     }
 
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        PlaybackExo.build(context).apply {
             volume = 1f
             playWhenReady = true
             if (!LivePlayerPresentation.showTextTracks) {
@@ -142,6 +145,7 @@ fun LiveScreen(
 
     DisposableEffect(player) {
         onDispose {
+            prepareTimeoutJob?.cancel()
             player.stop()
             player.clearMediaItems()
             player.release()
@@ -167,20 +171,40 @@ fun LiveScreen(
         controller.beginSwitch(channel, streamIndex)
         player.volume = controller.state.volume
         sync()
-        osd = LiveOsdPolicy.switchLabel(channel.name)
+        osd = LiveOsdPolicy.switchLabel(
+            channel.name,
+            LiveStreamFailover.lineLabel(streamIndex, channel.streams.size),
+        )
         player.stop()
         player.clearMediaItems()
         val headers = stream.headers.ifEmpty { mapOf("User-Agent" to NetworkConfig.USER_AGENT) }
-        val httpFactory = OkHttpDataSource.Factory(HttpClient.okHttp)
-            .setUserAgent(headers["User-Agent"] ?: NetworkConfig.USER_AGENT)
-            .setDefaultRequestProperties(headers)
         if (modeGeneration != controller.state.modeGeneration) return
         player.setMediaSource(
-            DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(stream.url)),
+            PlaybackExo.mediaSourceFactory(headers).createMediaSource(
+                MediaItem.Builder()
+                    .setUri(stream.url)
+                    .setMimeType(LivePlayback.mimeType(stream.url))
+                    .build(),
+            ),
         )
         player.prepare()
         player.playWhenReady = true
         memory.remember(channel.group, channel.id)
+        prepareTimeoutJob?.cancel()
+        prepareTimeoutJob = scope.launch {
+            delay(LivePlayTimeout.PREPARE_MS)
+            if (!LivePlayTimeout.isExpired(LivePlayTimeout.PREPARE_MS, controller.state.firstFrameRendered)) return@launch
+            if (controller.state.previewChannelId != channel.id) return@launch
+            if (controller.state.streamIndex != streamIndex) return@launch
+            if (modeGeneration != controller.state.modeGeneration) return@launch
+            val next = controller.onPrepareTimedOut(channel.streams.map { it.url })
+            sync()
+            if (next != null) {
+                playStream(channel, next, modeGeneration = modeGeneration)
+            } else {
+                osd = LiveOsdPolicy.errorLabel()
+            }
+        }
     }
 
     fun schedulePreview(channel: LiveChannel) {
@@ -199,7 +223,14 @@ fun LiveScreen(
         previewJob = scope.launch {
             delay(LivePreviewPolicy.DEBOUNCE_MS)
             if (!controller.shouldApplyPreview(generation, channel.id, modeGeneration)) return@launch
-            playStream(channel, streamIndex = 0, modeGeneration = modeGeneration)
+            playStream(
+                channel,
+                streamIndex = LiveStreamFailover.preferredIndex(
+                    channel.streams.map { it.url },
+                    LiveStreamHealthStore.shared,
+                ),
+                modeGeneration = modeGeneration,
+            )
         }
     }
 
@@ -261,12 +292,21 @@ fun LiveScreen(
             }
 
             override fun onRenderedFirstFrame() {
+                prepareTimeoutJob?.cancel()
                 controller.onFirstFrameRendered()
-                syncSelectedGroupToChannel(controller.state.playingChannelId)
+                val playingId = controller.state.playingChannelId
+                val idx = controller.state.streamIndex
+                groups.asSequence().flatMap { it.channels.asSequence() }
+                    .firstOrNull { it.id == playingId }
+                    ?.streams?.getOrNull(idx)
+                    ?.url
+                    ?.let { LiveStreamHealthStore.shared.recordSuccess(it) }
+                syncSelectedGroupToChannel(playingId)
                 sync()
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                prepareTimeoutJob?.cancel()
                 val targetId = controller.state.previewChannelId ?: controller.state.playingChannelId
                 val channel = groups.asSequence()
                     .flatMap { it.channels.asSequence() }
@@ -277,7 +317,7 @@ fun LiveScreen(
                     return
                 }
                 val modeGeneration = controller.state.modeGeneration
-                val next = controller.advanceStreamOrFail(channel.streams.size)
+                val next = controller.advanceStreamOrFail(channel.streams.map { it.url })
                 sync()
                 if (next != null) {
                     playStream(channel, next, modeGeneration = modeGeneration)
@@ -436,8 +476,12 @@ fun LiveScreen(
                             onChannelFocused = { schedulePreview(it) },
                             onChannelConfirmed = { channel ->
                                 previewJob?.cancel()
-                                if (!controller.alreadyShowing(channel.id, 0)) {
-                                    playStream(channel, 0)
+                                val startIndex = LiveStreamFailover.preferredIndex(
+                                    channel.streams.map { it.url },
+                                    LiveStreamHealthStore.shared,
+                                )
+                                if (!controller.alreadyShowing(channel.id, startIndex)) {
+                                    playStream(channel, startIndex)
                                 }
                                 enterWatch()
                             },

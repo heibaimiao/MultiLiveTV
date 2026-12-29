@@ -3,6 +3,7 @@ package com.heibaimiao.multilivetv
 import com.heibaimiao.multilivetv.live.LiveCatalog
 import com.heibaimiao.multilivetv.live.LiveChannel
 import com.heibaimiao.multilivetv.live.LiveGroup
+import com.heibaimiao.multilivetv.live.LivePlayback
 import com.heibaimiao.multilivetv.live.LiveStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,6 +83,17 @@ class LiveCatalogTest {
     @Test
     fun flatChannelsIsEmptyWhenNoGroups() {
         assertTrue(LiveCatalog.flatChannels(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun liveMimeTypeTreatsExtensionlessIptvAsHls() {
+        assertEquals(
+            LivePlayback.HLS_MIME,
+            LivePlayback.mimeType("https://daily-m.vsilea.com/YOUR_TOKEN/iptv/608807420"),
+        )
+        assertEquals(LivePlayback.HLS_MIME, LivePlayback.mimeType("https://cdn.example/a/index.m3u8"))
+        assertEquals("video/x-flv", LivePlayback.mimeType("https://cdn.example/live.flv"))
+        assertEquals("application/dash+xml", LivePlayback.mimeType("https://cdn.example/a.mpd?token=1"))
     }
 
     @Test

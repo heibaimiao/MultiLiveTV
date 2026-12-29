@@ -1,8 +1,8 @@
 [
   {
     "id": 1,
-    "name": "广东深圳组播",
-    "url": "http://iptv.cqshushu.com/index.php?s=Gewn-MCWGCizQSii0Xu4BQ&t=multicast&channels=1&format=m3u",
+    "name": "IPTV",
+    "url": "https://daily-m.vsilea.com/YOUR_TOKEN/iptv/interface.m3u",
     "flag": 0
   }
 ]
